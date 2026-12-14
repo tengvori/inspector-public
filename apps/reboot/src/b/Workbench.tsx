@@ -228,8 +228,9 @@ export function Workbench({ lang }: { lang: Lang }) {
           </div>
           <div className="flex items-center gap-3 border-t border-line bg-canvas px-4 py-2.5 font-mono text-[11.5px]" aria-live="off">
             <span className={`h-2 w-2 shrink-0 rounded-full ${phase === 'running' ? 'animate-pulse bg-blue' : phase === 'done' ? 'bg-ink' : 'bg-line-2'}`} />
-            <div className="flex min-w-0 flex-1 gap-4 overflow-hidden whitespace-nowrap text-mute [mask-image:linear-gradient(to_right,black_85%,transparent)]">
-              {LOG[c.kind].slice(0, logN).map((l, i) => <motion.span key={i} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className={i === logN - 1 && phase === 'running' ? 'text-ink' : ''}>{String(i + 1).padStart(2, '0')} {t(lang, l)}</motion.span>)}
+            {/* no fading mask (its faded words failed contrast at 390 px): phones show the current step, cut with an ellipsis */}
+            <div className="flex min-w-0 flex-1 gap-4 overflow-hidden whitespace-nowrap text-mute">
+              {LOG[c.kind].slice(0, logN).map((l, i) => <motion.span key={i} initial={{ y: 4 }} animate={{ y: 0 }} className={`${i === logN - 1 ? 'min-w-0 truncate' : 'hidden shrink-0 md:inline'} ${i === logN - 1 && phase === 'running' ? 'text-ink' : ''}`}>{String(i + 1).padStart(2, '0')} {t(lang, l)}</motion.span>)}
             </div>
             <button type="button" onClick={runCheck} className="shrink-0 rounded-md px-2 py-1 text-blue hover:bg-blue-soft">{t(lang, L('↻ Run again', '↻ Дахин'))}</button>
           </div>

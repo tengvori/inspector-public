@@ -7,7 +7,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --font-sans: Geist, TVCyr, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: Geist, TVCyr, GeistFallback, ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --color-bg: var(--b-bg);
   --color-canvas: var(--b-canvas);

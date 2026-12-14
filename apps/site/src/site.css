@@ -1,13 +1,16 @@
 /* tengvori.com — design system v2 (overnight redesign, direction B "product theatre" with A's connected evidence).
    Fonts: Geist (OFL) for Latin, Inter (OFL) for Cyrillic incl. Mongolian Ө Ү, both local. No third-party requests. */
-@font-face { font-family: Geist; src: url(/assets/geist.woff2) format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: Geist; src: url(/assets/geist.woff2) format('woff2'); font-weight: 100 900; font-display: optional; }   /* preloaded; never swapped in late (phone CLS) */
+/* metric-matched stand-in while Geist loads, so text does not move when it arrives (phone CLS, measured 2026-12-15:
+   Arial needs +2.49% to match Geist's width; ascent/descent from Geist's own metrics) */
+@font-face { font-family: GeistFallback; src: local('Arial'), local('Helvetica'), local('Liberation Sans'), local('Arimo'); size-adjust: 102.49%; ascent-override: 98.55%; descent-override: 29.27%; line-gap-override: 0%; }
 @font-face { font-family: TVCyr; src: url(/assets/inter-cyrillic.woff2) format('woff2'); font-weight: 100 900; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
 @font-face { font-family: TVCyr; src: url(/assets/inter-cyrillic-ext.woff2) format('woff2'); font-weight: 100 900; font-display: swap; unicode-range: U+0460-052F; }
 @font-face { font-family: TVCyr; src: url(/assets/inter-latin-ext.woff2) format('woff2'); font-weight: 100 900; font-display: swap; unicode-range: U+20AE; }
 
 :root {
   --card: #FFFFFF; --on-ink: #FFFFFF;
-  --font: Geist, TVCyr, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font: Geist, TVCyr, GeistFallback, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   /* ink and paper */
   --ink: #0E0E12; --ink-2: #33333D; --mute: #646472; --faint: #8C8C99;

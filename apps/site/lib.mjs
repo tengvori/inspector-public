@@ -3,7 +3,7 @@
 // title, description and canonical link; main navigation never points at a homepage anchor.
 export const SITE = 'https://tengvori.com', APP = 'https://app.tengvori.com';
 export const HELLO = 'hello@tengvori.com', SECURITY = 'security@tengvori.com';
-export const VER = '0.6.1';
+export const VER = '0.6.2';
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
