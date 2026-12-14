@@ -379,7 +379,13 @@ ${can ? '' : `<p class="notice">${!c.user!.verified ? c.l('Confirm your email ad
     const p = projectOf(c, c.params[0]!); const j = jobOf(c, p, c.params[1]!);
     if (!j.report_json) throw new HttpError(404, 'The report is not ready.');
     const ev = j.evidence_json ? JSON.parse(j.evidence_json) as { id: string; file: string }[] : [];
-    return html(renderReportHtml(withCorrections(c.db, j.id, JSON.parse(j.report_json) as ReportModel), (id) => { const i = ev.findIndex((x) => x.id === id); return i >= 0 ? `/p/${p.id}/i/${j.id}/ev/${i + 1}` : null; }, { cssHref: `/static/report.css?v=${REPORT_V}`, lang: reportLang(c) }));
+    const lang = reportLang(c);
+    const out = renderReportHtml(withCorrections(c.db, j.id, JSON.parse(j.report_json) as ReportModel), (id) => { const i = ev.findIndex((x) => x.id === id); return i >= 0 ? `/p/${p.id}/i/${j.id}/ev/${i + 1}` : null; }, { cssHref: `/static/report.css?v=${REPORT_V}`, lang });
+    // after its retention period the evidence is gone but the report stays: say so at the top, with the date (phase 2.6)
+    if (!j.evidence_purged_at) return html(out);
+    const d = j.evidence_purged_at.slice(0, 10);
+    const note = lang === 'mn' ? `Энэ шалгалтын нотолгоог (дэлгэцийн зураг, бүртгэл) хадгалах хугацаа дууссаны дараа ${d}-нд устгасан. Тайлан, дүгнэлт, алдааны жагсаалт хэвээр.` : `The evidence of this inspection (screenshots and logs) was removed on ${d}, at the end of its retention period. The report, its verdicts and findings remain.`;
+    return html(out.replace('<body><div class="w">', `<body><div class="w"><p class="expired" role="note">${h(note)}</p>`));
   } },
   { method: 'GET', path: /^\/p\/([\w-]{16})\/i\/([\w-]{16})\/actions\.txt$/, need: 'user', handler: (c) => {
     const p = projectOf(c, c.params[0]!); const j = jobOf(c, p, c.params[1]!);
@@ -465,9 +471,9 @@ ${r.pages ? `<p class="muted small">${c.l(`Pages: ${r.pages.discovered} found ·
 <section class="card"><h2>${c.l('Coverage', 'Хамрах хүрээ')}</h2>${r.coverage.map((x) => `<div class="cov"><span>${h(mn && x.key ? AREA[x.key] ?? x.area : x.area)}<small>${h(mn && x.noteMn ? x.noteMn : x.note)}</small></span><span class="cov-${x.state}">${h(c.l(...(COV[x.state] ?? [x.label, x.label])))}</span></div>`).join('')}</section>`;
 }
 
-interface JobRow { id: string; state: string; created_at: string; finished_at: string | null; stop_reason: string | null; report_json: string | null; evidence_json: string | null }
+interface JobRow { id: string; state: string; created_at: string; finished_at: string | null; stop_reason: string | null; report_json: string | null; evidence_json: string | null; evidence_purged_at: string | null }
 export const jobOf = (c: Ctx, p: ProjectRow, id: string): JobRow => {
-  const j = c.db.prepare('SELECT id, state, created_at, finished_at, stop_reason, report_json, evidence_json FROM jobs WHERE id = ? AND project_id = ?').get(id, p.id) as JobRow | undefined;
+  const j = c.db.prepare('SELECT id, state, created_at, finished_at, stop_reason, report_json, evidence_json, evidence_purged_at FROM jobs WHERE id = ? AND project_id = ?').get(id, p.id) as JobRow | undefined;
   if (!j) throw new HttpError(404, 'There is no such inspection.');
   return j;
 };

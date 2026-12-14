@@ -296,7 +296,7 @@ export function developerActions(m: ReportModel, lang: Lang = 'en'): string {
   return lines.join('\n');
 }
 
-export const REPORT_CSS = `:root{--ink:#17171B;--t2:#62626E;--b:#E5E5EA;--app:#FAFAFB;--ok:#16734B;--okb:#EAF8EF;--warn:#875514;--warnb:#FFF5E5;--bad:#B42335;--badb:#FFF0F1;--acc:#5B45D9}
+export const REPORT_CSS = `.expired{border:1px solid #C8A24A;border-radius:8px;padding:10px 14px;margin:0 0 16px;background:#FFF8E6;color:#5A4300}:root{--ink:#17171B;--t2:#62626E;--b:#E5E5EA;--app:#FAFAFB;--ok:#16734B;--okb:#EAF8EF;--warn:#875514;--warnb:#FFF5E5;--bad:#B42335;--badb:#FFF0F1;--acc:#5B45D9}
 *{box-sizing:border-box}body{margin:0;background:var(--app);color:#303037;font:15px/1.55 ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif}
 .w{max-width:860px;margin:0 auto;padding:28px 16px}.card{background:#fff;border:1px solid var(--b);border-radius:14px;padding:24px;margin-bottom:16px}
 .eb{font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--t2);display:flex;justify-content:space-between;gap:10px}.tag{border:1px solid var(--b);border-radius:6px;padding:1px 8px;letter-spacing:0;text-transform:none}

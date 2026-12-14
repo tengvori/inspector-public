@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { totpAt } from '../auth.js';
 import { openDb, type Db } from '../db.js';
 import { createApp, checkTarget } from '../app.js';
+import { purgeRetention } from '../retention.js';
 import { workOnce } from '../worker.js';
 import { remoteOnce } from '@tengvori/worker';
 // @ts-expect-error plain ESM fixture
@@ -114,6 +115,13 @@ test('remote worker: works only through the internal API with its token; cannot 
   const viewer = (await c.get(`/p/${pid}/i/${jid}/report`)).body.match(/href="(\/p\/[^"]+\/ev\/\d+)"/)![1]!;
   const img = (await c.get(viewer)).body.match(/src="(\/p\/[^"]+\.png)"/)![1]!;
   assert.equal((await c.get(img)).status, 200, 'evidence uploaded by the remote worker is served to the owner');
+  // after the retention period: the report stays and says the evidence is gone; the viewer explains; no broken image
+  purgeRetention(db, { dataDir: dir }, Date.now() + 400 * 864e5);
+  const after = (await c.get(`/p/${pid}/i/${jid}/report`)).body;
+  assert.match(after, /was removed on \d{4}-\d{2}-\d{2}, at the end of its retention period/);
+  assert.match((await c.get(viewer)).body, /no longer kept/);
+  assert.doesNotMatch((await c.get(viewer)).body, /<img id="vimg"/, 'no image element pointing at a removed file');
+  assert.equal((await c.get(img)).status, 404);
 });
 
 test('shared-host gate: unapproved websites wait for a platform admin; emergency stop; job-scoped worker tokens', async () => {
