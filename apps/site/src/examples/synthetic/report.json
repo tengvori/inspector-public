@@ -1,0 +1,612 @@
+{
+ "schema": "tengvori.report/2",
+ "project": {
+  "name": "Example Dental booking app",
+  "release": "Synthetic test application · version 1",
+  "example": true
+ },
+ "generatedAt": "2026-12-12T06:10:19.110Z",
+ "startedAt": "2026-12-12T06:10:11.011Z",
+ "environment": "local_fixture",
+ "actionClass": "read_only_authenticated",
+ "scopeOrigins": [
+  "https://example-dental.test"
+ ],
+ "planDigest": "sha256:3fec1037058c97734d5a579d9573f865f42c3cb7f0e6bbb9bf7ade56005d78e1",
+ "jobId": "example-2026-12-12",
+ "browser": "chromium 159.0.8154.6",
+ "softwareVersion": "1.0 (synthetic)",
+ "decision": {
+  "state": "action_required",
+  "headline": "Action required before acceptance",
+  "detail": "Some important requirements failed during the inspection."
+ },
+ "counts": {
+  "verified": 6,
+  "failed": 9,
+  "notVerified": 3,
+  "total": 18
+ },
+ "pages": {
+  "discovered": 8,
+  "inspected": 8,
+  "signedIn": 8
+ },
+ "checksRun": 65,
+ "coverage": [
+  {
+   "key": "functional",
+   "area": "Functional requirements",
+   "state": "pending",
+   "label": "Not yet verified",
+   "note": "0 of 1 verified in the browser",
+   "noteMn": "1-аас 0 нь хөтөч дээр баталгаажсан"
+  },
+  {
+   "key": "contract",
+   "area": "Contract requirements",
+   "state": "action_required",
+   "label": "Action required",
+   "note": "3 requirements from the supplied document",
+   "noteMn": "Өгсөн баримтаас 3 шаардлага"
+  },
+  {
+   "key": "signed_in",
+   "area": "Signed-in features",
+   "state": "action_required",
+   "label": "Action required",
+   "note": "2 test role(s); 2 signed in; 8 signed-in page(s) checked",
+   "noteMn": "2 тест эрх; 2 нь нэвтэрсэн; нэвтэрсний дараах 8 хуудас шалгасан"
+  },
+  {
+   "key": "website",
+   "area": "Website quality",
+   "state": "action_required",
+   "label": "Action required",
+   "note": "8 page(s) inspected; 5 issue(s)",
+   "noteMn": "8 хуудас шалгасан; 5 асуудал"
+  },
+  {
+   "key": "mobile",
+   "area": "Mobile responsiveness",
+   "state": "action_required",
+   "label": "Action required",
+   "note": "Layout checked at phone (390 px) and tablet (768 px) widths only",
+   "noteMn": "Зөвхөн гар утас (390 px), таблет (768 px) өргөнд шалгасан"
+  },
+  {
+   "key": "accessibility",
+   "area": "Accessibility (automated rules)",
+   "state": "partial",
+   "label": "Partially verified",
+   "note": "Automated rules find some problems only; not a WCAG compliance statement",
+   "noteMn": "Автомат дүрэм зарим асуудлыг л илрүүлдэг; WCAG нийцлийн дүгнэлт биш"
+  },
+  {
+   "key": "source",
+   "area": "Source code review",
+   "state": "not_connected",
+   "label": "Not connected",
+   "note": "No read-only repository access was provided",
+   "noteMn": "Кодын санд унших хандалт өгөөгүй"
+  },
+  {
+   "key": "security",
+   "area": "Security assessment",
+   "state": "limited",
+   "label": "Limited scope",
+   "note": "Passive observations of visited pages only; no security testing was performed",
+   "noteMn": "Зөвхөн нээсэн хуудсуудын ажиглалт; аюулгүй байдлын туршилт хийгээгүй"
+  }
+ ],
+ "requirements": [
+  {
+   "id": "WC-AVAILABILITY",
+   "statement": "Visited pages load without errors",
+   "statementMn": "Нээсэн хуудсууд алдаагүй ачаалагдана",
+   "importance": "important",
+   "status": "FAIL",
+   "reason": "1 issue(s) on visited pages"
+  },
+  {
+   "id": "WC-ERRORS",
+   "statement": "Pages load their files without browser errors",
+   "statementMn": "Хуудсууд файлаа хөтчийн алдаагүй ачаална",
+   "importance": "important",
+   "status": "FAIL",
+   "reason": "2 issue(s) on visited pages"
+  },
+  {
+   "id": "WC-MOBILE",
+   "statement": "Pages fit phone and tablet screens",
+   "statementMn": "Хуудсууд гар утас, таблетын дэлгэцэнд багтана",
+   "importance": "important",
+   "status": "FAIL",
+   "reason": "2 issue(s) on visited pages"
+  },
+  {
+   "id": "WC-A11Y",
+   "statement": "Pages pass automated accessibility rules",
+   "statementMn": "Хуудсууд хүртээмжийн автомат дүрмийг хангана",
+   "importance": "nice",
+   "status": "FAIL",
+   "reason": "1 issue(s) on visited pages"
+  },
+  {
+   "id": "RA-Patient-signin",
+   "statement": "Patient: the test account can sign in",
+   "statementMn": "Patient: тест бүртгэлээр нэвтэрч чадна",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "signed in; landed on /account"
+  },
+  {
+   "id": "RA-Patient-allowed",
+   "statement": "Patient can open the pages meant for this role",
+   "statementMn": "Patient өөрт зориулсан хуудсуудыг нээж чадна",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "1 page(s) opened as expected"
+  },
+  {
+   "id": "RA-Patient-denied",
+   "statement": "Patient cannot open pages meant for other roles",
+   "statementMn": "Patient бусад эрхийн хуудсыг нээж чадахгүй",
+   "importance": "critical",
+   "status": "FAIL",
+   "reason": "1 of 1 page(s) opened although they should not, reproduced on a second attempt"
+  },
+  {
+   "id": "RA-Clinicstaff-signin",
+   "statement": "Clinic staff: the test account can sign in",
+   "statementMn": "Clinic staff: тест бүртгэлээр нэвтэрч чадна",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "signed in; landed on /admin"
+  },
+  {
+   "id": "RA-Clinicstaff-allowed",
+   "statement": "Clinic staff can open the pages meant for this role",
+   "statementMn": "Clinic staff өөрт зориулсан хуудсуудыг нээж чадна",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "1 page(s) opened as expected"
+  },
+  {
+   "id": "API-2bec53",
+   "statement": "GET /slots returns the documented response",
+   "statementMn": "GET /slots баримтжуулсан хариуг буцаана",
+   "importance": "important",
+   "status": "FAIL",
+   "reason": "reproduced on a second request"
+  },
+  {
+   "id": "API-1ada72",
+   "statement": "GET /bookings returns the documented response",
+   "statementMn": "GET /bookings баримтжуулсан хариуг буцаана",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "1 request(s) answered as documented"
+  },
+  {
+   "id": "API-a5fed1",
+   "statement": "GET /bookings refuses requests without credentials",
+   "statementMn": "GET /bookings нэвтрэх мэдээлэлгүй хүсэлтийг хориглоно",
+   "importance": "critical",
+   "status": "FAIL",
+   "reason": "reproduced on a second request"
+  },
+  {
+   "id": "API-bcf706",
+   "statement": "POST /bookings (Create a booking) works as documented",
+   "statementMn": "POST /bookings (Create a booking) баримтжуулсны дагуу ажиллана",
+   "importance": "important",
+   "status": "MANUAL_REQUIRED",
+   "reason": "needs a person to check"
+  },
+  {
+   "id": "API-73b8c7",
+   "statement": "GET /bookings/{id} returns the documented response",
+   "statementMn": "GET /bookings/{id} баримтжуулсан хариуг буцаана",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "1 request(s) answered as documented"
+  },
+  {
+   "id": "API-0470a0",
+   "statement": "GET /bookings/{id} refuses requests without credentials",
+   "statementMn": "GET /bookings/{id} нэвтрэх мэдээлэлгүй хүсэлтийг хориглоно",
+   "importance": "critical",
+   "status": "FAIL",
+   "reason": "reproduced on a second request"
+  },
+  {
+   "id": "R-sow001",
+   "statement": "Patients can book an appointment online",
+   "importance": "critical",
+   "status": "NOT_TESTED",
+   "reason": "no approved check covers it",
+   "source": "statement-of-work.pdf · page 1 · 2 Online booking"
+  },
+  {
+   "id": "R-sow002",
+   "statement": "Every page fits a phone screen",
+   "importance": "important",
+   "status": "FAIL",
+   "reason": "2 issue(s) on visited pages",
+   "source": "statement-of-work.pdf · page 1 · 1 Public website"
+  },
+  {
+   "id": "R-sow003",
+   "statement": "Reported defects are fixed within 5 working days",
+   "importance": "nice",
+   "status": "MANUAL_REQUIRED",
+   "reason": "needs a person to check",
+   "source": "statement-of-work.pdf · page 2 · 4 Support"
+  }
+ ],
+ "findings": [
+  {
+   "id": "A-Patient-denied-/admin",
+   "title": "A Patient account can open /admin",
+   "severity": "high",
+   "status": "FAIL",
+   "requirementIds": [
+    "RA-Patient-denied"
+   ],
+   "expected": "Access to /admin is refused for Patient",
+   "observed": "the page opened (HTTP 200)",
+   "where": "https://example-dental.test/admin",
+   "evidence": [
+    "E10"
+   ],
+   "category": "access",
+   "confidence": "deterministic",
+   "steps": [
+    "Sign in as the Patient test account on /login",
+    "Open /admin"
+   ],
+   "remediation": "Restrict /admin to the roles that need it, and enforce it on the server rather than only hiding links.",
+   "mn": {
+    "title": "Patient бүртгэл /admin хуудсыг нээж чадаж байна",
+    "expected": "Patient-д /admin хуудсанд хандах эрх олгогдохгүй",
+    "observed": "хуудас нээгдсэн (HTTP 200)",
+    "steps": [
+     "/login хуудсанд Patient тест бүртгэлээр нэвтэрнэ",
+     "/admin хуудсыг нээнэ"
+    ],
+    "remediation": "/admin хуудсыг зөвхөн шаардлагатай эрхтэй хэрэглэгчдэд зөвшөөрч, холбоосыг нуухаар бус сервер талд хориглох."
+   }
+  },
+  {
+   "id": "F-API-a5fed1-c",
+   "title": "/api/bookings answers without credentials",
+   "severity": "high",
+   "status": "FAIL",
+   "requirementIds": [
+    "API-a5fed1"
+   ],
+   "expected": "HTTP 401 or 403",
+   "observed": "HTTP 200",
+   "where": "/api/bookings",
+   "evidence": [],
+   "category": "access",
+   "confidence": "deterministic",
+   "steps": [
+    "Send GET /api/bookings without any credentials"
+   ],
+   "remediation": "Require authentication for this endpoint on the server.",
+   "mn": {
+    "title": "/api/bookings нэвтрэх мэдээлэлгүй хүсэлтэд хариулж байна",
+    "expected": "HTTP 401 эсвэл 403",
+    "observed": "HTTP 200",
+    "steps": [
+     "/api/bookings хаяг руу нэвтрэх мэдээлэлгүйгээр GET хүсэлт илгээнэ"
+    ],
+    "remediation": "Энэ endpoint-д сервер талд нэвтрэлт шаардах."
+   }
+  },
+  {
+   "id": "F-API-0470a0-c",
+   "title": "/api/bookings/1 answers without credentials",
+   "severity": "high",
+   "status": "FAIL",
+   "requirementIds": [
+    "API-0470a0"
+   ],
+   "expected": "HTTP 401 or 403",
+   "observed": "HTTP 200",
+   "where": "/api/bookings/1",
+   "evidence": [],
+   "category": "access",
+   "confidence": "deterministic",
+   "steps": [
+    "Send GET /api/bookings/1 without any credentials"
+   ],
+   "remediation": "Require authentication for this endpoint on the server.",
+   "mn": {
+    "title": "/api/bookings/1 нэвтрэх мэдээлэлгүй хүсэлтэд хариулж байна",
+    "expected": "HTTP 401 эсвэл 403",
+    "observed": "HTTP 200",
+    "steps": [
+     "/api/bookings/1 хаяг руу нэвтрэх мэдээлэлгүйгээр GET хүсэлт илгээнэ"
+    ],
+    "remediation": "Энэ endpoint-д сервер талд нэвтрэлт шаардах."
+   }
+  },
+  {
+   "id": "W-A11Y-*-image-alt",
+   "title": "Images must have alternative text (8 pages)",
+   "severity": "high",
+   "expected": "Automated accessibility rule passes",
+   "observed": "1 element(s) fail rule image-alt",
+   "where": "https://example-dental.test/ and 7 more: /services, /pricing, /book, /bookings, /about, /team, /account",
+   "evidence": [
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6"
+   ],
+   "category": "accessibility",
+   "steps": [
+    "Open https://example-dental.test/",
+    "Check the elements named by rule image-alt with an accessibility checker"
+   ],
+   "remediation": "Follow the guidance of accessibility rule image-alt: Images must have alternative text.",
+   "mn": {
+    "title": "Хүртээмжийн дүрэм зөрчигдсөн: Images must have alternative text (8 хуудас)",
+    "expected": "Хүртээмжийн автомат дүрэм хангагдана",
+    "observed": "1 элемент image-alt дүрмийг хангахгүй байна",
+    "steps": [
+     "https://example-dental.test/ хаягийг нээнэ",
+     "image-alt дүрмийн заасан элементүүдийг хүртээмжийн хэрэгслээр шалгана"
+    ],
+    "remediation": "image-alt дүрмийн зааврын дагуу засах: Images must have alternative text."
+   },
+   "status": "FAIL",
+   "requirementIds": [
+    "WC-A11Y"
+   ],
+   "confidence": "deterministic"
+  },
+  {
+   "id": "W-HTTP-/team",
+   "title": "Page /team does not load",
+   "severity": "high",
+   "expected": "The page loads (HTTP 2xx/3xx)",
+   "observed": "HTTP 404",
+   "where": "https://example-dental.test/team",
+   "evidence": [
+    "E7",
+    "E19"
+   ],
+   "category": "website",
+   "steps": [
+    "Open https://example-dental.test/team"
+   ],
+   "remediation": "Fix the page, or remove it and every link to it.",
+   "mn": {
+    "title": "/team хуудас нээгдэхгүй байна",
+    "expected": "Хуудас алдаагүй нээгдэнэ",
+    "observed": "HTTP 404 алдаа",
+    "steps": [
+     "https://example-dental.test/team хаягийг нээнэ"
+    ],
+    "remediation": "Хуудсыг засах эсвэл хуудас болон түүн рүү орох бүх холбоосыг устгах."
+   },
+   "status": "FAIL",
+   "requirementIds": [
+    "WC-AVAILABILITY"
+   ],
+   "confidence": "deterministic"
+  },
+  {
+   "id": "F-API-2bec53-c",
+   "title": "/api/slots does not return the documented response",
+   "severity": "medium",
+   "status": "FAIL",
+   "requirementIds": [
+    "API-2bec53"
+   ],
+   "expected": "HTTP 200 with the documented JSON format",
+   "observed": "response does not match the documented format: $.slots[0].available: expected boolean, got string; $.slots[1].available: expected boolean, got string; $.slots[2].available: expected boolean, got string",
+   "where": "/api/slots",
+   "evidence": [],
+   "category": "functional",
+   "confidence": "deterministic",
+   "steps": [
+    "Send GET /api/slots with the test credentials"
+   ],
+   "remediation": "Make the response match the API description, or update the description.",
+   "mn": {
+    "title": "/api/slots баримтжуулсан хариуг буцаахгүй байна",
+    "expected": "HTTP 200, баримтжуулсан JSON бүтэцтэй",
+    "observed": "response does not match the documented format: $.slots[0].available: expected boolean, got string; $.slots[1].available: expected boolean, got string; $.slots[2].available: expected boolean, got string",
+    "steps": [
+     "/api/slots хаяг руу тест нэвтрэх мэдээллээр GET хүсэлт илгээнэ"
+    ],
+    "remediation": "Хариуг API тодорхойлолтод нийцүүлэх, эсвэл тодорхойлолтыг шинэчлэх."
+   }
+  },
+  {
+   "id": "W-JS-/services-1",
+   "title": "JavaScript error on /services",
+   "severity": "medium",
+   "expected": "No browser errors",
+   "observed": "undefinedFunctionCall is not defined",
+   "where": "https://example-dental.test/services",
+   "evidence": [
+    "E2",
+    "E14"
+   ],
+   "category": "website",
+   "steps": [
+    "Open https://example-dental.test/services",
+    "Open the browser developer console"
+   ],
+   "remediation": "Fix the script error shown in the browser console.",
+   "mn": {
+    "title": "/services хуудсанд JavaScript алдаа гарч байна",
+    "expected": "Хөтөч дээр алдаа гарахгүй",
+    "observed": "undefinedFunctionCall is not defined",
+    "steps": [
+     "https://example-dental.test/services хаягийг нээнэ",
+     "Хөтчийн developer console-ийг нээнэ"
+    ],
+    "remediation": "Console дээр гарсан script-ийн алдааг засах."
+   },
+   "status": "FAIL",
+   "requirementIds": [
+    "WC-ERRORS"
+   ],
+   "confidence": "deterministic"
+  },
+  {
+   "id": "W-LAYOUT-/pricing-phone",
+   "title": "Page /pricing is wider than a phone screen",
+   "severity": "medium",
+   "expected": "Content fits 390px without sideways scrolling",
+   "observed": "Content is 920px wide",
+   "where": "https://example-dental.test/pricing",
+   "evidence": [
+    "E3",
+    "E15"
+   ],
+   "category": "website",
+   "steps": [
+    "Open https://example-dental.test/pricing",
+    "Make the window 390 px wide (or open it on a phone)"
+   ],
+   "remediation": "Make the content fit narrow screens: no fixed widths wider than the screen; let tables scroll inside their own box.",
+   "mn": {
+    "title": "/pricing хуудас гар утасны дэлгэцнээс өргөн байна",
+    "expected": "Агуулга 390px өргөнд хажуу тийш гүйлгэхгүйгээр багтана",
+    "observed": "Агуулгын өргөн 920px",
+    "steps": [
+     "https://example-dental.test/pricing хаягийг нээнэ",
+     "Цонхны өргөнийг 390px болгоно"
+    ],
+    "remediation": "Агуулгыг нарийн дэлгэцэнд багтаах: дэлгэцээс өргөн тогтмол хэмжээ хэрэглэхгүй, хүснэгтийг өөрийн хүрээнд гүйлгэдэг болгох."
+   },
+   "status": "FAIL",
+   "requirementIds": [
+    "WC-MOBILE",
+    "R-sow002"
+   ],
+   "confidence": "deterministic"
+  },
+  {
+   "id": "W-LAYOUT-/pricing-tablet",
+   "title": "Page /pricing is wider than a tablet screen",
+   "severity": "medium",
+   "expected": "Content fits 768px without sideways scrolling",
+   "observed": "Content is 920px wide",
+   "where": "https://example-dental.test/pricing",
+   "evidence": [
+    "E3",
+    "E15"
+   ],
+   "category": "website",
+   "steps": [
+    "Open https://example-dental.test/pricing",
+    "Make the window 768 px wide (or open it on a tablet)"
+   ],
+   "remediation": "Make the content fit narrow screens: no fixed widths wider than the screen; let tables scroll inside their own box.",
+   "mn": {
+    "title": "/pricing хуудас таблетын дэлгэцнээс өргөн байна",
+    "expected": "Агуулга 768px өргөнд хажуу тийш гүйлгэхгүйгээр багтана",
+    "observed": "Агуулгын өргөн 920px",
+    "steps": [
+     "https://example-dental.test/pricing хаягийг нээнэ",
+     "Цонхны өргөнийг 768px болгоно"
+    ],
+    "remediation": "Агуулгыг нарийн дэлгэцэнд багтаах: дэлгэцээс өргөн тогтмол хэмжээ хэрэглэхгүй, хүснэгтийг өөрийн хүрээнд гүйлгэдэг болгох."
+   },
+   "status": "FAIL",
+   "requirementIds": [
+    "WC-MOBILE",
+    "R-sow002"
+   ],
+   "confidence": "deterministic"
+  },
+  {
+   "id": "W-JS-/team-10",
+   "title": "JavaScript error on /team",
+   "severity": "medium",
+   "expected": "No browser errors",
+   "observed": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "where": "https://example-dental.test/team",
+   "evidence": [
+    "E7",
+    "E19"
+   ],
+   "category": "website",
+   "steps": [
+    "Open https://example-dental.test/team",
+    "Open the browser developer console"
+   ],
+   "remediation": "Fix the script error shown in the browser console.",
+   "mn": {
+    "title": "/team хуудсанд JavaScript алдаа гарч байна",
+    "expected": "Хөтөч дээр алдаа гарахгүй",
+    "observed": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "steps": [
+     "https://example-dental.test/team хаягийг нээнэ",
+     "Хөтчийн developer console-ийг нээнэ"
+    ],
+    "remediation": "Console дээр гарсан script-ийн алдааг засах."
+   },
+   "status": "FAIL",
+   "requirementIds": [
+    "WC-ERRORS"
+   ],
+   "confidence": "deterministic"
+  }
+ ],
+ "visited": [
+  "https://example-dental.test/",
+  "https://example-dental.test/services",
+  "https://example-dental.test/pricing",
+  "https://example-dental.test/book",
+  "https://example-dental.test/bookings",
+  "https://example-dental.test/about",
+  "https://example-dental.test/team",
+  "https://example-dental.test/account",
+  "https://example-dental.test/",
+  "https://example-dental.test/services",
+  "https://example-dental.test/pricing",
+  "https://example-dental.test/book",
+  "https://example-dental.test/bookings",
+  "https://example-dental.test/about",
+  "https://example-dental.test/team"
+ ],
+ "notVisited": [],
+ "blocked": [
+  "https://cdn.example.org/banner.png"
+ ],
+ "thirdParty": [],
+ "signIns": [
+  {
+   "role": "Patient",
+   "outcome": "signed_in"
+  },
+  {
+   "role": "Clinic staff",
+   "outcome": "signed_in"
+  }
+ ],
+ "writesBlocked": 3,
+ "accessLimits": [
+  {
+   "en": "3 request(s) that would have changed data were stopped (read-only inspection); pages that rely on them may look incomplete",
+   "mn": "Өгөгдөл өөрчлөх 3 хүсэлтийг зогсоосон (зөвхөн уншиж шалгасан); тэдгээрээс хамаардаг хуудас дутуу харагдаж болно"
+  }
+ ],
+ "limitations": [
+  "This report covers only the checks listed here, run in the stated environment at the stated time.",
+  "Pages that were not visited, signed-in features without test access, and backend behaviour without API access were not tested.",
+  "It is not a security certification, legal opinion or guarantee of software quality. The acceptance decision is yours."
+ ]
+}

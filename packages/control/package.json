@@ -1,0 +1,14 @@
+{
+  "name": "@tengvori/control",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/server.js",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@tengvori/core": "0.1.0",
+    "@tengvori/ai": "0.1.0",
+    "@tengvori/worker": "0.1.0",
+    "@tengvori/agent": "0.1.0"
+  }
+}

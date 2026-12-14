@@ -1,0 +1,29 @@
+{
+  "name": "tengvori-reboot",
+  "private": true,
+  "type": "module",
+  "description": "Phase 2.3 design reboot: three interactive design directions (local prototypes only, never deployed).",
+  "scripts": {
+    "data": "node scripts/data.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "node scripts/data.mjs && tsc --noEmit && vite build",
+    "preview": "node serve.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@fontsource-variable/literata": "5.3.1",
+    "motion": "15.0.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.4.3"
+  }
+}

@@ -1,0 +1,60 @@
+@import "tailwindcss" source(none);
+@source "./";
+@source "../../c/index.html";
+@import "@fontsource-variable/literata/opsz.css";
+@import "@fontsource-variable/literata/opsz-italic.css";
+@import "@fontsource-variable/geist";
+
+/* Direction C — Editorial and Premium. Ivory paper, green-black ink, one vermilion seal. Serif for reading and
+   display (Literata, optical sizes), Geist only for small interface labels. Motif: the acceptance seal and margin notes. */
+@theme {
+  --font-serif: "Literata Variable", Georgia, "Times New Roman", serif;
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-paper: #f3efe6;
+  --color-paper-2: #ebe5d8;
+  --color-sheet: #fbf9f4;
+  --color-rule: #d9d1c0;
+  --color-rule-2: #c4baa5;
+  --color-ink: #1a1d19;
+  --color-ink-2: #43463e;
+  --color-mute: #5e5f55;
+  --color-seal: #a83b1c;
+  --color-pass: #2d6a3e;
+  --color-fail: #a52d24;
+  --color-wait: #7a560c;
+  --ease-quill: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  :root { color-scheme: light; }
+  html { background: var(--color-paper); }
+  body { margin: 0; background: var(--color-paper); color: var(--color-ink); font-family: var(--font-serif); font-optical-sizing: auto; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-feature-settings: "kern", "liga", "onum"; }
+  a { color: inherit; }
+  ::selection { background: color-mix(in oklab, var(--color-seal) 22%, transparent); }
+  :focus-visible { outline: 2px solid var(--color-seal); outline-offset: 3px; border-radius: 2px; }
+}
+
+@layer components {
+  .smallcaps { font-family: var(--font-sans); font-size: 11.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-mute); font-weight: 500; }
+  .ui { font-family: var(--font-sans); font-feature-settings: "tnum"; }
+  .display { font-weight: 380; letter-spacing: -.022em; line-height: 1.02; font-size: clamp(44px, 6.4vw, 104px); }
+  :lang(mn) .display { font-size: clamp(38px, 5.2vw, 84px); line-height: 1.06; letter-spacing: -.012em; }
+  .headline { font-weight: 400; letter-spacing: -.015em; line-height: 1.08; font-size: clamp(32px, 3.8vw, 56px); }
+  :lang(mn) .headline { font-size: clamp(28px, 3.2vw, 48px); }
+  .prose-c { font-size: 19px; line-height: 1.62; color: var(--color-ink-2); }
+  .rule { border-color: var(--color-rule); }
+  .dbl { border-top: 1px solid var(--color-ink); box-shadow: 0 3px 0 -2px var(--color-paper), 0 4px 0 -2px var(--color-ink); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 46px; padding: 0 22px; border-radius: 999px; font-family: var(--font-sans); font-size: 14.5px; font-weight: 550; text-decoration: none; transition: transform .14s var(--ease-quill), background-color .2s, color .2s; }
+  .btn:active { transform: scale(.97); }
+  .btn-ink { background: var(--color-ink); color: var(--color-paper); }
+  .btn-ink:hover { background: #000; }
+  .btn-rule { box-shadow: inset 0 0 0 1px var(--color-ink); color: var(--color-ink); }
+  .btn-rule:hover { background: var(--color-ink); color: var(--color-paper); }
+  .sheet { background: var(--color-sheet); box-shadow: 0 1px 0 rgb(26 29 25 / .04), 0 24px 60px -28px rgb(26 29 25 / .35), 0 2px 6px -2px rgb(26 29 25 / .08); }
+  .link-u { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; transition: background-size .3s var(--ease-quill); }
+  .link-u:hover { background-size: 100% 1px; }
+  .tag { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-sans); font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .t-verified { color: var(--color-pass); } .t-failed { color: var(--color-fail); } .t-unchecked { color: var(--color-wait); }
+  .grain { background-image: radial-gradient(rgb(26 29 25 / .035) 1px, transparent 1px); background-size: 3px 3px; }
+}
+@media (prefers-reduced-motion: reduce) { .link-u { transition: none; } }

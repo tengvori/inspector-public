@@ -1,0 +1,658 @@
+{
+ "schema": "tengvori.report/2",
+ "project": {
+  "name": "Example Dental booking app",
+  "release": "Synthetic test application · version 2",
+  "example": true
+ },
+ "traceability": [
+  {
+   "requirementId": "RA-Patient-signin",
+   "obligationId": null,
+   "promise": "Patient: the test account can sign in",
+   "mandatory": true,
+   "status": "shown",
+   "evidence": [
+    {
+     "channel": "browser",
+     "nature": "runtime",
+     "ref": "access Patient signin",
+     "says": "shows",
+     "detail": "signed in; landed on /account",
+     "evidence": [
+      "E8",
+      "E9"
+     ]
+    }
+   ]
+  },
+  {
+   "requirementId": "RA-Patient-allowed",
+   "obligationId": null,
+   "promise": "Patient can open the pages meant for this role",
+   "mandatory": true,
+   "status": "shown",
+   "evidence": [
+    {
+     "channel": "browser",
+     "nature": "runtime",
+     "ref": "access Patient allowed",
+     "says": "shows",
+     "detail": "1 page(s) opened as expected",
+     "evidence": [
+      "E8",
+      "E9"
+     ]
+    }
+   ]
+  },
+  {
+   "requirementId": "RA-Patient-denied",
+   "obligationId": null,
+   "promise": "Patient cannot open pages meant for other roles",
+   "mandatory": true,
+   "status": "shown",
+   "evidence": [
+    {
+     "channel": "browser",
+     "nature": "runtime",
+     "ref": "access Patient denied",
+     "says": "shows",
+     "detail": "1 page(s) refused access as expected",
+     "evidence": [
+      "E8",
+      "E9"
+     ]
+    }
+   ]
+  },
+  {
+   "requirementId": "RA-Clinicstaff-signin",
+   "obligationId": null,
+   "promise": "Clinic staff: the test account can sign in",
+   "mandatory": true,
+   "status": "shown",
+   "evidence": [
+    {
+     "channel": "browser",
+     "nature": "runtime",
+     "ref": "access Clinic staff signin",
+     "says": "shows",
+     "detail": "signed in; landed on /admin",
+     "evidence": [
+      "E18"
+     ]
+    }
+   ]
+  },
+  {
+   "requirementId": "RA-Clinicstaff-allowed",
+   "obligationId": null,
+   "promise": "Clinic staff can open the pages meant for this role",
+   "mandatory": true,
+   "status": "shown",
+   "evidence": [
+    {
+     "channel": "browser",
+     "nature": "runtime",
+     "ref": "access Clinic staff allowed",
+     "says": "shows",
+     "detail": "1 page(s) opened as expected",
+     "evidence": [
+      "E18"
+     ]
+    }
+   ]
+  },
+  {
+   "requirementId": "API-2bec53",
+   "obligationId": null,
+   "promise": "GET /slots returns the documented response",
+   "mandatory": true,
+   "status": "shown",
+   "evidence": [
+    {
+     "channel": "api",
+     "nature": "runtime",
+     "ref": "API-2bec53-c GET /slots",
+     "says": "shows",
+     "detail": "HTTP 200"
+    }
+   ]
+  },
+  {
+   "requirementId": "API-1ada72",
+   "obligationId": null,
+   "promise": "GET /bookings returns the documented response",
+   "mandatory": true,
+   "status": "shown",
+   "evidence": [
+    {
+     "channel": "api",
+     "nature": "runtime",
+     "ref": "API-1ada72-c GET /bookings",
+     "says": "shows",
+     "detail": "HTTP 200"
+    }
+   ]
+  },
+  {
+   "requirementId": "API-a5fed1",
+   "obligationId": null,
+   "promise": "GET /bookings refuses requests without credentials",
+   "mandatory": true,
+   "status": "shown",
+   "evidence": [
+    {
+     "channel": "api",
+     "nature": "runtime",
+     "ref": "API-a5fed1-c GET /bookings",
+     "says": "shows",
+     "detail": "HTTP 401"
+    }
+   ]
+  },
+  {
+   "requirementId": "API-bcf706",
+   "obligationId": null,
+   "promise": "POST /bookings (Create a booking) works as documented",
+   "mandatory": true,
+   "status": "unavailable",
+   "evidence": [
+    {
+     "channel": "browser",
+     "nature": "runtime",
+     "ref": "-",
+     "says": "unavailable",
+     "detail": "needs a person to check"
+    }
+   ]
+  },
+  {
+   "requirementId": "API-73b8c7",
+   "obligationId": null,
+   "promise": "GET /bookings/{id} returns the documented response",
+   "mandatory": true,
+   "status": "shown",
+   "evidence": [
+    {
+     "channel": "api",
+     "nature": "runtime",
+     "ref": "API-73b8c7-c GET /bookings/1",
+     "says": "shows",
+     "detail": "HTTP 200"
+    }
+   ]
+  },
+  {
+   "requirementId": "API-0470a0",
+   "obligationId": null,
+   "promise": "GET /bookings/{id} refuses requests without credentials",
+   "mandatory": true,
+   "status": "shown",
+   "evidence": [
+    {
+     "channel": "api",
+     "nature": "runtime",
+     "ref": "API-0470a0-c GET /bookings/1",
+     "says": "shows",
+     "detail": "HTTP 401"
+    }
+   ]
+  },
+  {
+   "requirementId": "R-sow001",
+   "obligationId": null,
+   "promise": "Patients can book an appointment online",
+   "mandatory": true,
+   "status": "not_shown",
+   "evidence": []
+  },
+  {
+   "requirementId": "R-sow002",
+   "obligationId": null,
+   "promise": "Every page fits a phone screen",
+   "mandatory": true,
+   "status": "contradicted",
+   "evidence": [
+    {
+     "channel": "browser",
+     "nature": "runtime",
+     "ref": "-",
+     "says": "contradicts",
+     "detail": "2 issue(s) on visited pages"
+    }
+   ]
+  },
+  {
+   "requirementId": "R-sow003",
+   "obligationId": null,
+   "promise": "Reported defects are fixed within 5 working days",
+   "mandatory": true,
+   "status": "unavailable",
+   "evidence": [
+    {
+     "channel": "browser",
+     "nature": "runtime",
+     "ref": "-",
+     "says": "unavailable",
+     "detail": "needs a person to check"
+    }
+   ]
+  }
+ ],
+ "generatedAt": "2026-12-14T15:42:01.008Z",
+ "startedAt": "2026-12-14T15:41:53.700Z",
+ "environment": "local_fixture",
+ "actionClass": "read_only_authenticated",
+ "scopeOrigins": [
+  "https://example-dental.test"
+ ],
+ "planDigest": "sha256:3fec1037058c97734d5a579d9573f865f42c3cb7f0e6bbb9bf7ade56005d78e1",
+ "jobId": "example-2026-12-14",
+ "browser": "chromium 159.0.8154.6",
+ "softwareVersion": "1.0 (synthetic)",
+ "decision": {
+  "state": "action_required",
+  "headline": "Action required before acceptance",
+  "detail": "Some important requirements failed during the inspection."
+ },
+ "counts": {
+  "verified": 12,
+  "failed": 3,
+  "notVerified": 3,
+  "total": 18
+ },
+ "kind": "acceptance",
+ "buyerCounts": {
+  "approved": 14,
+  "verified": 10,
+  "failed": 1,
+  "notVerified": 3
+ },
+ "websiteChecks": {
+  "total": 4,
+  "passed": 2,
+  "withIssues": 2,
+  "notChecked": 0
+ },
+ "pages": {
+  "discovered": 7,
+  "inspected": 7,
+  "signedIn": 7
+ },
+ "checksRun": 57,
+ "coverage": [
+  {
+   "key": "functional",
+   "area": "Functional requirements",
+   "state": "pending",
+   "label": "Not yet verified",
+   "note": "0 of 1 verified in the browser",
+   "noteMn": "1-аас 0 нь хөтөч дээр баталгаажсан"
+  },
+  {
+   "key": "contract",
+   "area": "Contract requirements",
+   "state": "action_required",
+   "label": "Action required",
+   "note": "3 requirements from the supplied document",
+   "noteMn": "Өгсөн баримтаас 3 шаардлага"
+  },
+  {
+   "key": "signed_in",
+   "area": "Signed-in features",
+   "state": "verified",
+   "label": "Verified within scope",
+   "note": "2 test role(s); 2 signed in; 7 signed-in page(s) checked",
+   "noteMn": "2 тест эрх; 2 нь нэвтэрсэн; нэвтэрсний дараах 7 хуудас шалгасан"
+  },
+  {
+   "key": "website",
+   "area": "Website quality",
+   "state": "partial",
+   "label": "Partially verified",
+   "note": "7 page(s) inspected; 2 issue(s)",
+   "noteMn": "7 хуудас шалгасан; 2 асуудал"
+  },
+  {
+   "key": "mobile",
+   "area": "Mobile responsiveness",
+   "state": "action_required",
+   "label": "Action required",
+   "note": "Layout checked at phone (390 px) and tablet (768 px) widths only",
+   "noteMn": "Зөвхөн гар утас (390 px), таблет (768 px) өргөнд шалгасан"
+  },
+  {
+   "key": "accessibility",
+   "area": "Accessibility (automated rules)",
+   "state": "partial",
+   "label": "Partially verified",
+   "note": "Automated rules find some problems only; not a WCAG compliance statement",
+   "noteMn": "Автомат дүрэм зарим асуудлыг л илрүүлдэг; WCAG нийцлийн дүгнэлт биш"
+  },
+  {
+   "key": "source",
+   "area": "Source code review",
+   "state": "not_connected",
+   "label": "Not connected",
+   "note": "No read-only repository access was provided",
+   "noteMn": "Кодын санд унших хандалт өгөөгүй"
+  },
+  {
+   "key": "security",
+   "area": "Security assessment",
+   "state": "limited",
+   "label": "Limited scope",
+   "note": "Passive observations of visited pages only; no security testing was performed",
+   "noteMn": "Зөвхөн нээсэн хуудсуудын ажиглалт; аюулгүй байдлын туршилт хийгээгүй"
+  }
+ ],
+ "requirements": [
+  {
+   "id": "WC-AVAILABILITY",
+   "statement": "Visited pages load without errors",
+   "statementMn": "Нээсэн хуудсууд алдаагүй ачаалагдана",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "no issue on 13 visited page(s)"
+  },
+  {
+   "id": "WC-ERRORS",
+   "statement": "Pages load their files without browser errors",
+   "statementMn": "Хуудсууд файлаа хөтчийн алдаагүй ачаална",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "no issue on 13 visited page(s)"
+  },
+  {
+   "id": "WC-MOBILE",
+   "statement": "Pages fit phone and tablet screens",
+   "statementMn": "Хуудсууд гар утас, таблетын дэлгэцэнд багтана",
+   "importance": "important",
+   "status": "FAIL",
+   "reason": "2 issue(s) on visited pages",
+   "state": "confirmed"
+  },
+  {
+   "id": "WC-A11Y",
+   "statement": "Pages pass automated accessibility rules",
+   "statementMn": "Хуудсууд хүртээмжийн автомат дүрмийг хангана",
+   "importance": "nice",
+   "status": "FAIL",
+   "reason": "1 issue(s) on visited pages",
+   "state": "confirmed"
+  },
+  {
+   "id": "RA-Patient-signin",
+   "statement": "Patient: the test account can sign in",
+   "statementMn": "Patient: тест бүртгэлээр нэвтэрч чадна",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "signed in; landed on /account"
+  },
+  {
+   "id": "RA-Patient-allowed",
+   "statement": "Patient can open the pages meant for this role",
+   "statementMn": "Patient өөрт зориулсан хуудсуудыг нээж чадна",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "1 page(s) opened as expected"
+  },
+  {
+   "id": "RA-Patient-denied",
+   "statement": "Patient cannot open pages meant for other roles",
+   "statementMn": "Patient бусад эрхийн хуудсыг нээж чадахгүй",
+   "importance": "critical",
+   "status": "PASS",
+   "reason": "1 page(s) refused access as expected"
+  },
+  {
+   "id": "RA-Clinicstaff-signin",
+   "statement": "Clinic staff: the test account can sign in",
+   "statementMn": "Clinic staff: тест бүртгэлээр нэвтэрч чадна",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "signed in; landed on /admin"
+  },
+  {
+   "id": "RA-Clinicstaff-allowed",
+   "statement": "Clinic staff can open the pages meant for this role",
+   "statementMn": "Clinic staff өөрт зориулсан хуудсуудыг нээж чадна",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "1 page(s) opened as expected"
+  },
+  {
+   "id": "API-2bec53",
+   "statement": "GET /slots returns the documented response",
+   "statementMn": "GET /slots баримтжуулсан хариуг буцаана",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "1 request(s) answered as documented"
+  },
+  {
+   "id": "API-1ada72",
+   "statement": "GET /bookings returns the documented response",
+   "statementMn": "GET /bookings баримтжуулсан хариуг буцаана",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "1 request(s) answered as documented"
+  },
+  {
+   "id": "API-a5fed1",
+   "statement": "GET /bookings refuses requests without credentials",
+   "statementMn": "GET /bookings нэвтрэх мэдээлэлгүй хүсэлтийг хориглоно",
+   "importance": "critical",
+   "status": "PASS",
+   "reason": "1 request(s) answered as documented"
+  },
+  {
+   "id": "API-bcf706",
+   "statement": "POST /bookings (Create a booking) works as documented",
+   "statementMn": "POST /bookings (Create a booking) баримтжуулсны дагуу ажиллана",
+   "importance": "important",
+   "status": "MANUAL_REQUIRED",
+   "reason": "needs a person to check"
+  },
+  {
+   "id": "API-73b8c7",
+   "statement": "GET /bookings/{id} returns the documented response",
+   "statementMn": "GET /bookings/{id} баримтжуулсан хариуг буцаана",
+   "importance": "important",
+   "status": "PASS",
+   "reason": "1 request(s) answered as documented"
+  },
+  {
+   "id": "API-0470a0",
+   "statement": "GET /bookings/{id} refuses requests without credentials",
+   "statementMn": "GET /bookings/{id} нэвтрэх мэдээлэлгүй хүсэлтийг хориглоно",
+   "importance": "critical",
+   "status": "PASS",
+   "reason": "1 request(s) answered as documented"
+  },
+  {
+   "id": "R-sow001",
+   "statement": "Patients can book an appointment online",
+   "importance": "critical",
+   "status": "NOT_TESTED",
+   "reason": "no approved check covers it",
+   "source": "statement-of-work.pdf · page 1 · 2 Online booking"
+  },
+  {
+   "id": "R-sow002",
+   "statement": "Every page fits a phone screen",
+   "importance": "important",
+   "status": "FAIL",
+   "reason": "2 issue(s) on visited pages",
+   "source": "statement-of-work.pdf · page 1 · 1 Public website",
+   "state": "confirmed"
+  },
+  {
+   "id": "R-sow003",
+   "statement": "Reported defects are fixed within 5 working days",
+   "importance": "nice",
+   "status": "MANUAL_REQUIRED",
+   "reason": "needs a person to check",
+   "source": "statement-of-work.pdf · page 2 · 4 Support"
+  }
+ ],
+ "findings": [
+  {
+   "id": "W-A11Y-*-image-alt",
+   "rule": "image-alt",
+   "technical": "axe image-alt (critical): Images must have alternative text",
+   "title": "Some images have no text description for screen readers (7 pages)",
+   "severity": "high",
+   "expected": "Automated accessibility rule passes",
+   "observed": "1 element(s) fail rule image-alt",
+   "where": "https://example-dental.test/ and 6 more: /services, /pricing, /book, /bookings, /about, /account",
+   "evidence": [
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6"
+   ],
+   "category": "accessibility",
+   "severityReason": {
+    "en": "Impact \"critical\" as rated by the automated accessibility rule; not tied to any requirement you approved, so it does not by itself block acceptance",
+    "mn": "Автомат хүртээмжийн дүрмийн өөрийн үнэлгээ (\"critical\"); таны баталсан шаардлагатай холбоогүй тул дангаараа хүлээн авалтыг зогсоохгүй"
+   },
+   "steps": [
+    "Open https://example-dental.test/",
+    "Check the elements named by rule image-alt with an accessibility checker"
+   ],
+   "remediation": "Follow the guidance of accessibility rule image-alt: Images must have alternative text.",
+   "mn": {
+    "title": "Зарим зурагт дэлгэц уншигчид зориулсан тайлбар байхгүй (7 хуудас)",
+    "expected": "Хүртээмжийн автомат дүрэм хангагдана",
+    "observed": "1 элемент image-alt дүрмийг хангахгүй байна",
+    "steps": [
+     "https://example-dental.test/ хаягийг нээнэ",
+     "image-alt дүрмийн заасан элементүүдийг хүртээмжийн хэрэгслээр шалгана"
+    ],
+    "remediation": "image-alt дүрмийн зааврын дагуу засах: Images must have alternative text."
+   },
+   "status": "FAIL",
+   "requirementIds": [
+    "WC-A11Y"
+   ],
+   "confidence": "deterministic",
+   "state": "confirmed"
+  },
+  {
+   "id": "W-LAYOUT-/pricing-phone",
+   "title": "Page /pricing is wider than a phone screen",
+   "severity": "medium",
+   "expected": "Content fits 390px without sideways scrolling",
+   "observed": "Content is 920px wide",
+   "where": "https://example-dental.test/pricing",
+   "evidence": [
+    "E3",
+    "E13"
+   ],
+   "category": "website",
+   "steps": [
+    "Open https://example-dental.test/pricing",
+    "Make the window 390 px wide (or open it on a phone)"
+   ],
+   "remediation": "Make the content fit narrow screens: no fixed widths wider than the screen; let tables scroll inside their own box.",
+   "mn": {
+    "title": "/pricing хуудас гар утасны дэлгэцнээс өргөн байна",
+    "expected": "Агуулга 390px өргөнд хажуу тийш гүйлгэхгүйгээр багтана",
+    "observed": "Агуулгын өргөн 920px",
+    "steps": [
+     "https://example-dental.test/pricing хаягийг нээнэ",
+     "Цонхны өргөнийг 390px болгоно"
+    ],
+    "remediation": "Агуулгыг нарийн дэлгэцэнд багтаах: дэлгэцээс өргөн тогтмол хэмжээ хэрэглэхгүй, хүснэгтийг өөрийн хүрээнд гүйлгэдэг болгох."
+   },
+   "status": "FAIL",
+   "requirementIds": [
+    "WC-MOBILE",
+    "R-sow002"
+   ],
+   "confidence": "deterministic",
+   "state": "confirmed"
+  },
+  {
+   "id": "W-LAYOUT-/pricing-tablet",
+   "title": "Page /pricing is wider than a tablet screen",
+   "severity": "medium",
+   "expected": "Content fits 768px without sideways scrolling",
+   "observed": "Content is 920px wide",
+   "where": "https://example-dental.test/pricing",
+   "evidence": [
+    "E3",
+    "E13"
+   ],
+   "category": "website",
+   "steps": [
+    "Open https://example-dental.test/pricing",
+    "Make the window 768 px wide (or open it on a tablet)"
+   ],
+   "remediation": "Make the content fit narrow screens: no fixed widths wider than the screen; let tables scroll inside their own box.",
+   "mn": {
+    "title": "/pricing хуудас таблетын дэлгэцнээс өргөн байна",
+    "expected": "Агуулга 768px өргөнд хажуу тийш гүйлгэхгүйгээр багтана",
+    "observed": "Агуулгын өргөн 920px",
+    "steps": [
+     "https://example-dental.test/pricing хаягийг нээнэ",
+     "Цонхны өргөнийг 768px болгоно"
+    ],
+    "remediation": "Агуулгыг нарийн дэлгэцэнд багтаах: дэлгэцээс өргөн тогтмол хэмжээ хэрэглэхгүй, хүснэгтийг өөрийн хүрээнд гүйлгэдэг болгох."
+   },
+   "status": "FAIL",
+   "requirementIds": [
+    "WC-MOBILE",
+    "R-sow002"
+   ],
+   "confidence": "deterministic",
+   "state": "confirmed"
+  }
+ ],
+ "visited": [
+  "https://example-dental.test/",
+  "https://example-dental.test/services",
+  "https://example-dental.test/pricing",
+  "https://example-dental.test/book",
+  "https://example-dental.test/bookings",
+  "https://example-dental.test/about",
+  "https://example-dental.test/account",
+  "https://example-dental.test/",
+  "https://example-dental.test/services",
+  "https://example-dental.test/pricing",
+  "https://example-dental.test/book",
+  "https://example-dental.test/bookings",
+  "https://example-dental.test/about"
+ ],
+ "notVisited": [],
+ "blocked": [
+  "https://cdn.example.org/banner.png"
+ ],
+ "thirdParty": [],
+ "signIns": [
+  {
+   "role": "Patient",
+   "outcome": "signed_in"
+  },
+  {
+   "role": "Clinic staff",
+   "outcome": "signed_in"
+  }
+ ],
+ "writesBlocked": 3,
+ "accessLimits": [
+  {
+   "en": "3 request(s) that would have changed data were stopped (read-only inspection); pages that rely on them may look incomplete",
+   "mn": "Өгөгдөл өөрчлөх 3 хүсэлтийг зогсоосон (зөвхөн уншиж шалгасан); тэдгээрээс хамаардаг хуудас дутуу харагдаж болно"
+  }
+ ],
+ "limitations": [
+  "This report covers only the checks listed here, run in the stated environment at the stated time.",
+  "Pages that were not visited, signed-in features without test access, and backend behaviour without API access were not tested.",
+  "It is not a security certification, legal opinion or guarantee of software quality. The acceptance decision is yours."
+ ]
+}

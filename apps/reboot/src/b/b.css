@@ -1,0 +1,73 @@
+@import "tailwindcss" source(none);
+@source "./";
+@source "../../b/index.html";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* Direction B — Interactive Product. A quiet light workbench (with a dark theme) where the product is the hero.
+   Motif: selection brackets — the Tengvori mark's corners, used to show what the inspector is looking at. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --color-bg: var(--b-bg);
+  --color-canvas: var(--b-canvas);
+  --color-card: var(--b-card);
+  --color-sunk: var(--b-sunk);
+  --color-line: var(--b-line);
+  --color-line-2: var(--b-line-2);
+  --color-ink: var(--b-ink);
+  --color-ink-2: var(--b-ink-2);
+  --color-mute: var(--b-mute);
+  --color-blue: var(--b-blue);
+  --color-blue-soft: var(--b-blue-soft);
+  --color-pass: var(--b-pass);
+  --color-fail: var(--b-fail);
+  --color-wait: var(--b-wait);
+  --color-on-blue: var(--b-on-blue);
+}
+:root {
+  --b-bg: #f6f6f4; --b-canvas: #fbfbfa; --b-card: #ffffff; --b-sunk: #efefec; --b-line: #e4e4e0; --b-line-2: #d3d3ce;
+  --b-ink: #111214; --b-ink-2: #3c3e44; --b-mute: #5c5f67; --b-blue: #2b59ff; --b-blue-soft: #e8edff; --b-on-blue: #fff;
+  --b-pass: #0e6b3c; --b-fail: #b8262c; --b-wait: #875400; --shadow: 0 1px 2px rgb(17 18 20 / .05), 0 8px 28px -10px rgb(17 18 20 / .14);
+  color-scheme: light;
+}
+.dark {
+  --b-bg: #0f1012; --b-canvas: #131417; --b-card: #17181c; --b-sunk: #0b0c0e; --b-line: #24262b; --b-line-2: #31343a;
+  --b-ink: #f1f2f4; --b-ink-2: #c3c6cc; --b-mute: #8d919a; --b-blue: #6f8dff; --b-blue-soft: #1a2142; --b-on-blue: #0b0c0e;
+  --b-pass: #3fcf86; --b-fail: #ff6b6f; --b-wait: #e2a83a; --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 12px 32px -12px rgb(0 0 0 / .6);
+  color-scheme: dark;
+}
+html { background: var(--b-bg); }
+body { margin: 0; background: var(--b-bg); color: var(--b-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-feature-settings: "ss01", "tnum"; transition: background-color .2s; }
+@layer base { a { color: inherit; } }
+:focus-visible { outline: 2px solid var(--b-blue); outline-offset: 2px; border-radius: 6px; }
+@layer components {
+.k { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: .02em; color: var(--b-mute); }
+.kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; border: 1px solid var(--b-line-2); border-bottom-width: 2px; font: 500 11px var(--font-mono); color: var(--b-mute); background: var(--b-card); }
+.surface { background: var(--b-card); border: 1px solid var(--b-line); border-radius: 14px; box-shadow: var(--shadow); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 9px; font-size: 14.5px; font-weight: 550; text-decoration: none; transition: transform .12s cubic-bezier(.25,1,.5,1), background-color .15s, box-shadow .15s, border-color .15s; }
+.btn:active { transform: scale(.97); }
+.btn-ink { background: var(--b-ink); color: var(--b-bg); }
+.btn-ink:hover { box-shadow: 0 0 0 4px color-mix(in oklab, var(--b-ink) 12%, transparent); }
+.btn-blue { background: var(--b-blue); color: var(--b-on-blue); }
+.btn-blue:hover { box-shadow: 0 0 0 4px color-mix(in oklab, var(--b-blue) 22%, transparent); }
+.btn-line { border: 1px solid var(--b-line-2); background: var(--b-card); color: var(--b-ink); }
+.btn-line:hover { border-color: var(--b-mute); }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 12.5px; font-weight: 550; }
+.s-verified { color: var(--b-pass); background: color-mix(in oklab, var(--b-pass) 12%, transparent); }
+.s-failed { color: var(--b-fail); background: color-mix(in oklab, var(--b-fail) 11%, transparent); }
+.s-unchecked { color: var(--b-wait); background: color-mix(in oklab, var(--b-wait) 13%, transparent); }
+.brk { position: absolute; pointer-events: none; }
+.brk::before, .brk::after { content: ""; position: absolute; width: 12px; height: 12px; border: 2px solid var(--b-blue); }
+.brk::before { left: -3px; top: -3px; border-right: 0; border-bottom: 0; border-top-left-radius: 3px; }
+.brk::after { right: -3px; bottom: -3px; border-left: 0; border-top: 0; border-bottom-right-radius: 3px; }
+.brk.fail::before, .brk.fail::after { border-color: var(--b-fail); }
+.brk.pass::before, .brk.pass::after { border-color: var(--b-pass); }
+.dots { background-image: radial-gradient(circle at 1px 1px, var(--b-line-2) 1px, transparent 0); background-size: 18px 18px; }
+.noscroll { scrollbar-width: none; } .noscroll::-webkit-scrollbar { display: none; }
+.skeleton { background: linear-gradient(90deg, var(--b-sunk), var(--b-line), var(--b-sunk)); background-size: 200% 100%; animation: sk 1.2s linear infinite; border-radius: 6px; }
+@keyframes sk { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+}

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+out/
+*.db
+.env
+*.env
+test-results/
+playwright-report/
+docs/reference/
+
+docs/overnight/captures/
+docs/overnight/studies/shots/
+apps/reboot/preview.pid
+
+# incremental build state is per machine: a committed copy makes a clean checkout skip emitting (2026-12-15)
+*.tsbuildinfo

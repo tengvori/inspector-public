@@ -1,0 +1,14 @@
+# Change log (public copy)
+
+The detailed history stays in the private repository. Main milestones:
+
+| Date | Milestone |
+|---|---|
+| 2026-12-15 | First public source export |
+| 2026-12-15 | **Evidence retention:** each inspection keeps the period and storage it was bought with after its credit is used or its plan ends; included retests keep their purchased limits; read-only retention dry run for releases |
+| 2026-12-15 | **Site and pricing:** value-first pricing, "See what Tengvori can detect" showcase, AI transparency section; site islands rendered at build time (CLS on phones from about 1.7 to about 0.1) |
+| 2026-12-14 | Design B: new application styling and command menu; dark marketing site with interactive islands |
+| 2026-12-14 | Deletion and revocation ledger that survives database restores; terms step for OAuth users |
+| 2026-12-13 | Google and GitHub sign-in; team invitations; two-step verification and account recovery |
+| 2026-12-12 | Inspection wizard with clarification; weekly monitoring with regression alerts; read-only GitHub App |
+| 2026-12-11 | Tengvori Inspector replaces the earlier Business DNA product |

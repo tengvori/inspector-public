@@ -1,0 +1,19 @@
+{
+  "name": "tengvori-inspector",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Tengvori Inspector: buyer-first AI software inspection and acceptance (proprietary).",
+  "type": "module",
+  "workspaces": ["packages/*", "fixtures/*"],
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "tsc -b packages/core packages/ai packages/worker packages/agent packages/control",
+    "test": "npm run build && node --test --test-reporter=spec \"packages/*/dist/test/*.test.js\"",
+    "site": "node apps/site/build.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.0.2"
+  }
+}

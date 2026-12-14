@@ -1,0 +1,1 @@
+{"name":"@tengvori/fixture-eval-apps","version":"0.1.0","private":true,"type":"module","main":"server.mjs","exports":{".":"./server.mjs"},"license":"UNLICENSED"}

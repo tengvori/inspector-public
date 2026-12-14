@@ -1,0 +1,62 @@
+@import "tailwindcss" source(none);
+@source "./";
+@source "../../a/index.html";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* Direction A — Evidence in Motion. Graphite instrument panel; one signal colour (trace amber) for the line that
+   joins a promise to its proof; red and green are reserved for verdicts. */
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --color-ink: #07080a;
+  --color-panel: #0d0f12;
+  --color-panel-2: #12151a;
+  --color-line: #1d2127;
+  --color-line-2: #2a2f37;
+  --color-fg: #eceef1;
+  --color-fg-2: #b4bac3;
+  --color-mute: #858c97;
+  --color-trace: #ffb224;
+  --color-fail: #ff5a4a;
+  --color-pass: #44d887;
+  --color-wait: #9aa4b2;
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-in-out-cubic: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+:root { color-scheme: dark; }
+html { background: var(--color-ink); scroll-padding-top: 80px; }
+body { margin: 0; background: var(--color-ink); color: var(--color-fg); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+::selection { background: color-mix(in oklab, var(--color-trace) 35%, transparent); }
+@layer base { a { color: inherit; } }
+:focus-visible { outline: 2px solid var(--color-trace); outline-offset: 3px; border-radius: 6px; }
+
+@layer components {
+.lbl { font-family: var(--font-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--color-mute); }
+.grid-bg { background-image: radial-gradient(circle at 1px 1px, rgb(255 255 255 / .07) 1px, transparent 0); background-size: 24px 24px; }
+.crop { position: relative; }
+.crop::before, .crop::after { content: ""; position: absolute; width: 10px; height: 10px; border-color: var(--color-line-2); pointer-events: none; }
+.crop::before { top: -1px; left: -1px; border-top: 1px solid; border-left: 1px solid; }
+.crop::after { bottom: -1px; right: -1px; border-bottom: 1px solid; border-right: 1px solid; }
+.shot { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; background: #fff; }
+.h-display { font-size: clamp(42px, 5.8vw, 84px); line-height: .96; letter-spacing: -.045em; font-weight: 600; }
+.h-section { font-size: clamp(30px, 3.6vw, 52px); line-height: 1.02; letter-spacing: -.035em; font-weight: 600; }
+:lang(mn) .h-display { font-size: clamp(36px, 5.2vw, 78px); letter-spacing: -.035em; line-height: 1.02; }
+:lang(mn) .h-section { font-size: clamp(28px, 3.1vw, 46px); letter-spacing: -.025em; }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px; border-radius: 10px; font-weight: 550; font-size: 15px; text-decoration: none; transition: transform .14s var(--ease-out-quart), background-color .16s, border-color .16s; }
+.btn:active { transform: scale(.97); }
+.btn-primary { background: var(--color-fg); color: var(--color-ink); }
+.btn-primary:hover { background: #fff; }
+.btn-ghost { border: 1px solid var(--color-line-2); color: var(--color-fg); }
+.btn-ghost:hover { border-color: var(--color-mute); background: var(--color-panel-2); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px; font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+.v-verified { color: var(--color-pass); background: color-mix(in oklab, var(--color-pass) 12%, transparent); }
+.v-failed { color: var(--color-fail); background: color-mix(in oklab, var(--color-fail) 13%, transparent); }
+.v-unchecked { color: var(--color-wait); background: color-mix(in oklab, var(--color-wait) 12%, transparent); }
+.scan { background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--color-trace) 28%, transparent) 70%, var(--color-trace)); height: 64px; }
+.skeleton { background: linear-gradient(90deg, var(--color-panel-2) 0%, #1a1e24 50%, var(--color-panel-2) 100%); background-size: 200% 100%; animation: sk 1.3s linear infinite; border-radius: 6px; }
+@keyframes sk { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } *, *::before, *::after { scroll-behavior: auto !important; } }
+.noscroll { scrollbar-width: none; } .noscroll::-webkit-scrollbar { display: none; }
+}
