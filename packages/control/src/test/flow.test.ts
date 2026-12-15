@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { totpAt } from '../auth.js';
-import { openDb, type Db } from '../db.js';
+import { openDb, setSetting, type Db } from '../db.js';
 import { createApp, checkTarget } from '../app.js';
 import { purgeRetention } from '../retention.js';
 import { workOnce } from '../worker.js';
@@ -130,6 +130,7 @@ test('bounded capture (C24): with the allowance full, screenshots from the remot
   await c.get('/new'); const r = await c.post('/new', { url: fx.origin + '/', purpose: 'accept' }); const pid = r.location!.split('/')[2]!;
   await c.get(`/p/${pid}/permission`); await c.post(`/p/${pid}/permission`, { owner: '1', scope: '1' });
   await c.get(`/p/${pid}/review`); const st = await c.post(`/p/${pid}/start`, {}); const jid = st.location!.match(/\/i\/([\w-]{16})/)![1]!;
+  setSetting(db, 'evidence_capture_cap', '1', 'founder');   // provisional policy, off by default
   db.prepare('UPDATE jobs SET evidence_bytes = ? WHERE id = ?').run(25 * 1024 * 1024 - 1, jid);   // one byte left of the free 25 MB
   assert.equal(await remoteOnce({ control: base, token: 'w'.repeat(43), workerId: 'remote-c' }), true);
   const j = db.prepare('SELECT state, evidence_bytes b, evidence_omitted o, evidence_json FROM jobs WHERE id = ?').get(jid) as { state: string; b: number; o: number; evidence_json: string };
@@ -141,6 +142,7 @@ test('bounded capture (C24): with the allowance full, screenshots from the remot
   const viewer = rep.match(/href="(\/p\/[^"]+\/ev\/\d+)"/)![1]!;
   const v = (await c.get(viewer)).body;
   assert.match(v, /was not kept: the inspection had reached its plan’s evidence storage allowance/); assert.doesNotMatch(v, /<img id="vimg"/);
+  setSetting(db, 'evidence_capture_cap', '0', 'founder');
 });
 
 test('shared-host gate: unapproved websites wait for a platform admin; emergency stop; job-scoped worker tokens', async () => {

@@ -2,13 +2,13 @@
 // developers and reviewers to prepare checks), the inspection readiness review shown before any credit is used, and the
 // customer-facing contract coverage matrix. One workflow with the existing pieces: approved requirements and
 // obligations, AI proposals, the scope grant, signed-in access, the job pipeline and the last report.
-import { TEMPLATES, reasonMn, compileTemplate, template, validatePlan, websiteCheckPlan, type ReportModel, type Requirement, type ScopeGrant, type TestCase } from '@tengvori/core';
+import { TEMPLATES, reasonMn, compileTemplate, obligationRegister, template, validatePlan, websiteCheckPlan, type NextAction, type RegisterRow, type RegisterState, type ReportModel, type Requirement, type ScopeGrant, type TestCase } from '@tengvori/core';
 import { type Db, newId, now, setting, targetApproval } from './db.js';
 import { HttpError, first, html, redirect } from './web.js';
 import { button, h, page, post } from './views.js';
 import { atLeast } from './auth.js';
 import { activeGrant, audit, projectOf, signedInFor, type Ctx, type Route } from './app.js';
-import { documentAccount, projectRequirements } from './documents.js';
+import { documentAccount, documentItems, projectRequirements } from './documents.js';
 import { SAFE_SYNTHETIC } from './aiplan.js';
 import { agentBlocked } from './agentjob.js';
 import { aiFeature } from './aiops.js';
@@ -134,9 +134,27 @@ ${r.paid && !r.chargeable ? `<p class="notice">${c.l('None of your requirements 
 const plainReason = (s: string) => s.replace(/\s*by [\w-]+#\d+/g, '').replace(/\b(?:R|RA)-[0-9a-f]{6}(?:-[a-z]+)?(?:\.\d+)?:?\s*/g, '').replace(/\s+/g, ' ').trim().slice(0, 160);
 /** Latest report of the project, for the matrix. */
 const lastReport = (db: Db, pid: string) => { const j = db.prepare(`SELECT id, report_json FROM jobs WHERE project_id = ? AND parent_job_id IS NULL AND report_json IS NOT NULL ORDER BY finished_at DESC LIMIT 1`).get(pid) as { id: string; report_json: string } | undefined; return j ? { id: j.id, r: JSON.parse(j.report_json) as ReportModel } : null; };
-const VERDICT: Record<string, [string, string, string]> = { PASS: ['Verified', 'Баталгаажсан', 'ok'], FAIL: ['Failed', 'Унасан', 'bad'], NOT_TESTED: ['Not tested', 'Шалгаагүй', 'muted'], INCONCLUSIVE: ['Not verified', 'Баталгаажаагүй', 'warn'],
-  BLOCKED_ACCESS: ['Blocked', 'Хаалттай', 'warn'], MANUAL_REQUIRED: ['Needs a person', 'Хүний шийдвэр', 'muted'], ERROR: ['Error', 'Алдаа', 'warn'], CANCELLED: ['Cancelled', 'Цуцлагдсан', 'muted'], NOT_APPLICABLE: ['Not applicable', 'Хамаарахгүй', 'muted'] };
-
+/** Obligation register (phase 4.6): states, next actions and trends, from the last five reports of the project. */
+const REG: Record<RegisterState, [string, string, string]> = {
+  verified: ['Verified', 'Баталгаажсан', 'ok'], confirmed_failure: ['Confirmed failure', 'Батлагдсан алдаа', 'bad'], human_review: ['A person decides', 'Хүн шийдэнэ', 'warn'],
+  blocked: ['Blocked', 'Хаалттай', 'warn'], not_found: ['Not found by the inspection', 'Шалгалт олсонгүй', 'warn'], possible_gap: ['Possible gap', 'Дутуу байж магадгүй', 'warn'],
+  untested: ['Not tested', 'Шалгаагүй', 'muted'], out_of_scope: ['Out of scope', 'Хамрах хүрээнээс гадуур', 'muted'],
+};
+const NEXT: Record<NextAction, [string, string]> = {
+  none: ['', ''], fix_and_retest: ['Send to your developer; retest after the fix', 'Хөгжүүлэгчид илгээж, засварын дараа дахин шалгана'], review_finding: ['Review the finding: confirm it or reject it', 'Олдворыг хянаж батлах эсвэл татгалзана'],
+  give_access: ['Ask your developer for test access or an approved test-data change', 'Хөгжүүлэгчээс тест эрх эсвэл батлагдсан тест өгөгдлийн өөрчлөлт авна'], recovery_run: ['Run it again: free after a stop on our side', 'Дахин ажиллуулна: манай талын зогсолтын дараа үнэгүй'],
+  locate_feature: ['Ask your developer where it is: not a failure until a check shows it', 'Хаана байгааг хөгжүүлэгчээс асууна: шалгалт харуулах хүртэл алдаа биш'], add_check: ['Prepare and approve a check for it', 'Шалгалт бэлтгэж батална'],
+  run_inspection: ['Run an inspection', 'Шалгалт ажиллуулна'], person_judges: ['A person checks it outside the automated inspection', 'Автомат шалгалтаас гадуур хүн шалгана'],
+  decide_inclusion: ['Include it or leave it out', 'Оруулах эсвэл хасна'], clarify: ['Say what it means in checkable words', 'Шалгаж болох үгээр тодорхой болгоно'],
+};
+const TREND: Record<NonNullable<RegisterRow['trend']>, [string, string]> = { fixed: ['fixed since the previous inspection', 'өмнөх шалгалтаас хойш зассан'], regressed: ['broke again since the previous inspection', 'өмнөх шалгалтаас хойш дахин эвдэрсэн'], persistent: ['still failing', 'одоо ч унасан'], new_failure: ['new failure', 'шинэ алдаа'], still_verified: ['still verified', 'баталгаажсан хэвээр'] };
+function projectRegister(c: Ctx, pid: string, r: Readiness) {
+  const pr = new Map(projectRequirements(c.db, c.cfg, pid).map((q) => [q.id, q]));
+  const runs = (c.db.prepare(`SELECT id, finished_at, stop_reason, report_json FROM jobs WHERE project_id = ? AND parent_job_id IS NULL AND report_json IS NOT NULL ORDER BY finished_at DESC LIMIT 5`).all(pid) as { id: string; finished_at: string; stop_reason: string | null; report_json: string }[])
+    .map((j) => { const rep = JSON.parse(j.report_json) as ReportModel; return { jobId: j.id, at: j.finished_at, stopReason: j.stop_reason ?? 'completed', requirements: rep.requirements.map((x) => ({ id: x.id, status: x.status, reason: x.reason, ...(x.state ? { state: x.state } : {}), ...(x.label ? { label: x.label } : {}) })) }; });
+  const inv = c.db.prepare(`SELECT inventory_json FROM jobs WHERE project_id = ? AND inventory_json IS NOT NULL ORDER BY finished_at DESC LIMIT 1`).get(pid) as { inventory_json: string } | undefined;
+  return obligationRegister({ documentItems: documentItems(c.db, c.cfg, pid), requirements: r.reqs.map((q) => ({ id: q.id, statement: q.statement, importance: pr.get(q.id)?.importance ?? 'important', readiness: q.state, ...(pr.get(q.id)?.unclear ? { unclear: true } : {}) })), runs, inventory: inv ? JSON.parse(inv.inventory_json) : null });
+}
 /** The whole documents behind the requirements: nothing skipped silently; undecided possible requirements are named. */
 function docCoverage(c: Ctx, pid: string): string {
   const docs = documentAccount(c.db, c.cfg, pid); if (!docs.length) return '';
@@ -150,25 +168,30 @@ function coveragePage(c: Ctx, p: { id: string; name: string; org_id: string; ori
   const last = lastReport(c.db, p.id);
   const rep = new Map((last?.r.requirements ?? []).map((x) => [x.id, x]));
   const verdictOf = (id: string): { key: string; underReview: boolean } => { const x = rep.get(id); return { key: x ? x.status : 'NOT_TESTED', underReview: !!x && x.status === 'FAIL' && (x as { state?: string }).state === 'under_review' }; };
-  const v = r.reqs.map((q) => verdictOf(q.id));
-  const agg = { verified: v.filter((x) => x.key === 'PASS').length, failed: v.filter((x) => x.key === 'FAIL' && !x.underReview).length, review: v.filter((x) => x.underReview).length,
-    blocked: v.filter((x) => x.key === 'BLOCKED_ACCESS').length, notTested: v.filter((x) => x.key === 'NOT_TESTED').length };
-  const notVerified = r.total - agg.verified - agg.failed - agg.review - agg.blocked - agg.notTested;
+  const reg = projectRegister(c, p.id, r); const regOf = new Map(reg.rows.map((x) => [x.id, x]));
   const tile = (label: string, n: number, tone: string) => `<div class="${tone}"><span>${label}</span><b>${n}</b></div>`;
+  const stateCell = (x: RegisterRow | undefined) => { if (!x) return '—'; const t = REG[x.state]; const nx = NEXT[x.next];
+    return `<span class="pill pill-${t[2]}">${h(c.l(t[0], t[1]))}</span>${x.trend ? ` <span class="muted small">${h(c.l(...TREND[x.trend]))}</span>` : ''}${x.state !== 'verified' && x.reason ? `<div class="muted small">${h(plainReason(c.lang === 'mn' ? reasonMn(x.reason) : x.reason))}</div>` : ''}${nx[0] ? `<div class="small">${h(c.l(nx[0], nx[1]))}</div>` : ''}`; };
+  const f = reg.funnel; const docOnly = reg.rows.filter((x) => !r.reqs.some((q) => q.id === x.id));
   const rows = r.reqs.map((q, i) => {
-    const x = rep.get(q.id); const vd = verdictOf(q.id); const t = vd.underReview ? ['Under review', 'Хянагдаж байна', 'warn'] : VERDICT[vd.key] ?? [vd.key, vd.key, 'muted'];
+    const vd = verdictOf(q.id);
     const ev = (last?.r.findings ?? []).filter((f) => f.requirementIds.includes(q.id));
     const observed = ev.map((f) => f.observed).filter(Boolean).join('; ').slice(0, 220);
     const s = STATE_TEXT[q.state];
-    const next = vd.key === 'FAIL' ? c.l('Send to your developer; retest after the fix', 'Хөгжүүлэгчид илгээж, засварын дараа дахин шалгана') : vd.underReview ? c.l('Wait for the reviewer', 'Хянагчийг хүлээнэ') : nextAction(c, q, r.ai.available);
-    return `<tr><td>${q.n}</td><td>${h(q.statement)}<div class="muted small">${h(q.source)}</div></td><td>${q.roles.length ? h(q.roles.join(', ')) : c.l('visitor', 'зочин')}</td><td>${q.approved} / ${q.proposed + q.approved}</td>
-<td><span class="pill pill-${s[2]}">${h(c.l(s[0], s[1]))}</span>${next !== '—' ? `<div class="small">${h(next)}</div>` : ''}</td><td><span class="pill pill-${t[2]}">${h(c.l(t[0]!, t[1]!))}</span>${x && vd.key !== 'PASS' ? `<div class="muted small">${h(plainReason(c.lang === 'mn' ? reasonMn(x.reason ?? '') : x.reason ?? ''))}</div>` : ''}</td>
+    const next = vd.key === 'FAIL' || vd.underReview ? '—' : nextAction(c, q, r.ai.available);
+    return `<tr${regOf.get(q.id)?.importance === 'critical' && regOf.get(q.id)?.state !== 'verified' ? ' class="row-critical"' : ''}><td>${q.n}</td><td>${h(q.statement)}<div class="muted small">${h(q.source)}</div></td><td>${q.roles.length ? h(q.roles.join(', ')) : c.l('visitor', 'зочин')}</td><td>${q.approved} / ${q.proposed + q.approved}</td>
+<td><span class="pill pill-${s[2]}">${h(c.l(s[0], s[1]))}</span>${next !== '—' ? `<div class="small">${h(next)}</div>` : ''}</td><td>${stateCell(regOf.get(q.id))}</td>
 <td>${observed ? h(observed) : '—'}${ev.length && last ? ` <a href="/p/${p.id}/i/${last.id}/report#issues">${c.l('evidence', 'нотолгоо')}</a>` : ''}</td></td></tr>`;
   }).join('');
   return `<div class="ph"><div><p class="eyebrow">${h(p.name)}</p><h1>${c.l('Contract coverage', 'Гэрээний хамрах хүрээ')}</h1><p>${c.l('Every approved requirement, what checks it, and what the last inspection found. Requirement counts are kept apart from technical website checks.', 'Батлагдсан шаардлага бүр, түүнийг юу шалгах, сүүлийн шалгалтаар юу олдсон. Шаардлагын тоог вэбсайтын техникийн шалгалтаас тусад нь тоолно.')}</p></div><div class="ph-actions"><a class="btn ghost" href="/p/${p.id}/checks">${c.l('Prepare checks', 'Шалгалт бэлтгэх')}</a></div></div>
-<div class="counts">${tile(c.l('Requirements', 'Шаардлага'), r.total, '')}${tile(c.l('Verified', 'Баталгаажсан'), agg.verified, 'ok')}${tile(c.l('Failed', 'Унасан'), agg.failed, 'bad')}${tile(c.l('Not tested', 'Шалгаагүй'), agg.notTested, 'muted')}${tile(c.l('Not verified', 'Баталгаажаагүй'), notVerified, 'warn')}${tile(c.l('Blocked', 'Хаалттай'), agg.blocked, 'warn')}${tile(c.l('Under review', 'Хянагдаж байна'), agg.review, 'warn')}</div>
+<section class="card" id="register"><h2>${c.l('From the contract to proof', 'Гэрээнээс нотолгоо хүртэл')}</h2>
+<div class="counts">${tile(c.l('Found in your documents', 'Баримтаас олдсон'), f.found, '')}${tile(c.l('Approved', 'Батлагдсан'), f.approved, '')}${tile(c.l('With a check that can run', 'Ажиллах шалгалттай'), f.testable, '')}${tile(c.l('Attempted', 'Шалгасан'), f.attempted, '')}${tile(c.l('Verified', 'Баталгаажсан'), f.proven, 'ok')}</div>
+<p class="muted small">${c.l(`Of ${f.approved} approved requirement(s), ${f.proven} are verified (${pct(f.proven, f.approved)}%). Coverage of the checkable part alone would read ${pct(f.proven, f.testable)}%; both are shown so neither is mistaken for the whole contract.`, `Батлагдсан ${f.approved} шаардлагаас ${f.proven} нь баталгаажсан (${pct(f.proven, f.approved)}%). Зөвхөн шалгаж болох хэсгээр тооцвол ${pct(f.proven, f.testable)}%; аль нэгийг нь бүх гэрээ гэж андуурахгүйн тулд хоёуланг харуулав.`)}</p>
+<div class="counts">${(Object.keys(REG) as RegisterState[]).filter((k) => k !== 'out_of_scope').map((k) => tile(c.l(REG[k][0], REG[k][1]), reg.byState[k], reg.byState[k] ? REG[k][2] : 'muted')).join('')}</div>
+${reg.criticalOpen.length ? `<div class="banner b-bad"><strong>${c.l(`${reg.criticalOpen.length} critical requirement(s) are not verified`, `${reg.criticalOpen.length} ноцтой шаардлага баталгаажаагүй`)}</strong> ${h(reg.criticalOpen.slice(0, 5).map((x) => `${x.statement.slice(0, 80)} (${c.l(REG[x.state][0], REG[x.state][1])})`).join(' · '))}</div>` : ''}</section>
 ${docCoverage(c, p.id)}<p class="muted small">${last ? c.l(`Verdicts from the inspection of ${h((last.r.generatedAt ?? '').slice(0, 10))}.`, `${h((last.r.generatedAt ?? '').slice(0, 10))}-ны шалгалтын дүн.`) : c.l('No inspection yet: every requirement is not tested.', 'Шалгалт хараахан алга: бүх шаардлага шалгагдаагүй.')} ${c.l(`Ready now: ${r.ready} of ${r.total}.`, `Одоо бэлэн: ${r.total}-аас ${r.ready}.`)}</p>
-${r.total ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>${c.l('Requirement and source', 'Шаардлага, эх сурвалж')}</th><th>${c.l('Role', 'Эрх')}</th><th>${c.l('Checks approved / proposed', 'Шалгалт батлагдсан / санал')}</th><th>${c.l('Readiness and next step', 'Бэлэн байдал, дараагийн алхам')}</th><th>${c.l('Last verdict', 'Сүүлийн дүн')}</th><th>${c.l('Observed', 'Ажигласан')}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+${r.total ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>${c.l('Requirement and source', 'Шаардлага, эх сурвалж')}</th><th>${c.l('Role', 'Эрх')}</th><th>${c.l('Checks approved / proposed', 'Шалгалт батлагдсан / санал')}</th><th>${c.l('Readiness and next step', 'Бэлэн байдал, дараагийн алхам')}</th><th>${c.l('State, reason and next action', 'Төлөв, шалтгаан, дараагийн алхам')}</th><th>${c.l('Observed', 'Ажигласан')}</th></tr></thead><tbody>${rows}</tbody></table></div>
+${docOnly.length ? `<details class="card"><summary>${c.l(`${docOnly.length} more from your documents: not approved (${docOnly.filter((x) => x.state === 'out_of_scope').length} left out, ${docOnly.filter((x) => x.state !== 'out_of_scope').length} undecided)`, `Баримтаас өөр ${docOnly.length}: батлагдаагүй (${docOnly.filter((x) => x.state === 'out_of_scope').length} хасагдсан, ${docOnly.filter((x) => x.state !== 'out_of_scope').length} шийдээгүй)`)}</summary><div class="tbl-wrap"><table class="tbl"><tbody>${docOnly.slice(0, 200).map((x) => `<tr><td>${h(x.statement)}</td><td>${stateCell(x)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`
     : `<div class="zero"><p>${c.l('No approved requirements yet. Describe what should work or upload your contract.', 'Батлагдсан шаардлага алга. Юу ажиллах ёстойг тайлбарлах эсвэл гэрээгээ оруулна уу.')} <a href="/p/${p.id}/requirements">${c.l('Add requirements', 'Шаардлага нэмэх')}</a></p></div>`}`;
 }
 

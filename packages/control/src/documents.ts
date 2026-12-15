@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PREVIEW_DOCUMENTS, type AccountedSegment, type Access, type ApiSpec, type ExtractedRequirement, type Importance, type ParsedDocument, type Requirement, type WebsiteCheck } from '@tengvori/core';
-import { BudgetExceeded, ProviderError, accountDocument, dependenciesOf, extractRequirements, flagsOf, ruleExtract, usd } from '@tengvori/ai';
+import { BudgetExceeded, ProviderError, accountDocument, buyerQuestions, dependenciesOf, extractRequirements, flagsOf, revisionDiff, ruleExtract, sectionDigests, usd, type BuyerQuestion, type RevisionDiff } from '@tengvori/ai';
 import { type Db, newId, now, tx } from './db.js';
 import { HttpError, all, first, html, redirect, type Upload } from './web.js';
 import { aiFeature } from './aiops.js';
@@ -24,7 +24,9 @@ export interface ApprovedRequirement {
   dependsOn?: string[]; flags?: string[]; unclear?: boolean;
 }
 interface DocRow { id: string; org_id: string; project_id: string; filename: string; size: number; kind: string | null; pages: number | null; truncated: number; state: string; error: string | null; ai_consent: number; extractor: string | null; model: string | null; ai_note: string | null; ai_cost_micros: number; rejected_count: number; extracted_enc: Uint8Array | null; parsed_enc: Uint8Array | null; created_at: string }
-interface Extracted { requirements: ExtractedRequirement[]; rejected: { reason: string; item: string }[]; accounted?: AccountedSegment[]; definitions?: { term: string; text: string }[] }
+interface Extracted { requirements: ExtractedRequirement[]; rejected: { reason: string; item: string }[]; accounted?: AccountedSegment[]; definitions?: { term: string; text: string }[];
+  /** phase 4.1: a digest of every numbered clause and annex (what a new version compares), and questions for the buyer */
+  sections?: Record<string, string>; questions?: BuyerQuestion[] }
 
 const API_ALLOWED = /\.(json|ya?ml)$/i;
 const ALLOWED = /\.(pdf|docx|txt|md)$/i;
@@ -128,6 +130,9 @@ async function extract(db: Db, cfg: Config, id: string, d: ParsedDocument) {
   const acc = accountDocument(d, result.requirements);
   const dep = (r: ExtractedRequirement): ExtractedRequirement => ({ ...r, ...(acc.ambiguousIds.includes(r.id) ? { candidate: 'ambiguous' as const } : {}), flags: r.flags ?? flagsOf(r.excerpt), dependsOn: dependenciesOf(r.excerpt, acc.definitions) });
   result = { ...result, requirements: [...result.requirements.map(dep), ...acc.candidates.map(dep)].slice(0, 400), accounted: acc.accounted, definitions: acc.definitions };
+  // contract intelligence without AI (phase 4.1): clause digests for revisions, and questions where the text is unclear,
+  // contradicts itself or points to material that is not in the document
+  result = { ...result, sections: sectionDigests(d), questions: buyerQuestions(d, result.requirements, acc.definitions) };
   if (capNote) note = note ? `${capNote} ${note}` : capNote;
   db.prepare(`UPDATE documents SET state = 'ready', extractor = ?, model = ?, ai_note = ?, ai_cost_micros = ?, rejected_count = ?, extracted_enc = ?, updated_at = ? WHERE id = ?`)
     .run(extractor, model, note, cost, result.rejected.length, vault(cfg).sealJson(result), now(), id);
@@ -222,7 +227,7 @@ ${r.acceptance.length ? `<p class="muted small"><strong>${c.l('Suggested ways to
     return html(page(c.l('Review requirements', 'Шаардлага хянах'), `${head}
 <p class="lead">${d.extractor === 'ai' ? c.l(`${found} requirement(s) found with AI (${h(d.model ?? '')}, cost ${usd(d.ai_cost_micros)}).`, `AI-аар ${found} шаардлага олсон (${h(d.model ?? '')}, зардал ${usd(d.ai_cost_micros)}).`) : c.l(`${found} requirement(s) found by rules.`, `Дүрмээр ${found} шаардлага олсон.`)} ${cand ? c.l(`${cand} more sentence(s) may be requirements (marked below, not selected). `, `Өөр ${cand} өгүүлбэр шаардлага байж магадгүй (доор тэмдэглэсэн, сонгоогүй). `) : ''}${c.l('Choose the ones the inspection should check. The quoted text is copied word for word from your document.', 'Шалгалтад оруулахыг нь сонгоно уу. Ишлэлийг таны баримтаас үгчлэн хуулсан.')}</p>
 ${d.ai_note ? `<p class="notice">${h(mn ? NOTE_MN[d.ai_note] ?? d.ai_note : d.ai_note)}</p>` : ''}${d.rejected_count ? `<p class="muted small">${c.l(`${d.rejected_count} AI suggestion(s) were left out because they could not be matched word for word to your document.`, `AI-ийн ${d.rejected_count} саналыг таны баримттай үгчлэн тааруулж чадаагүй тул хассан.`)}</p>` : ''}${d.truncated ? `<p class="notice">${c.l('Only the first part of this long document was read.', 'Энэ урт баримтын зөвхөн эхний хэсгийг уншсан.')}</p>` : ''}
-${accountCard(c, ex)}${ex.requirements.length ? post(`/p/${p.id}/d/${d.id}/approve`, c.token, `${rows}${replaceChoice(c, p.id, d.id)}${atLeast(p.role, 'reviewer') ? button(c.l('Approve selected requirements', 'Сонгосон шаардлагыг батлах')) : ''}`, 'reqs') : `<p class="notice">${c.l('No requirements were found. If the document is a scan, upload a text version.', 'Шаардлага олдсонгүй. Хэрэв баримт скан бол текст хувилбарыг оруулна уу.')}</p>`}
+${questionsCard(c, ex)}${revisionCard(c, p.id, d.id)}${accountCard(c, ex)}${ex.requirements.length ? post(`/p/${p.id}/d/${d.id}/approve`, c.token, `${rows}${replaceChoice(c, p.id, d.id)}${atLeast(p.role, 'reviewer') ? button(c.l('Approve selected requirements', 'Сонгосон шаардлагыг батлах')) : ''}`, 'reqs') : `<p class="notice">${c.l('No requirements were found. If the document is a scan, upload a text version.', 'Шаардлага олдсонгүй. Хэрэв баримт скан бол текст хувилбарыг оруулна уу.')}</p>`}
 <p class="actions">${del}</p>`, c.nav('home'), c.msg));
   } },
   { method: 'POST', path: /^\/p\/([\w-]{16})\/d\/([\w-]{16})\/approve$/, need: 'user', handler: (c) => {
@@ -246,13 +251,13 @@ ${accountCard(c, ex)}${ex.requirements.length ? post(`/p/${p.id}/d/${d.id}/appro
       const prev = approvedRequirements(c.db, c.cfg, p.id);
       const old = replaces && replaces !== d.id ? prev.items.filter((a) => a.source.documentId === replaces) : [];
       const items = [...prev.items.filter((a) => a.source.documentId !== d.id && !old.includes(a)), ...chosen];
-      // a carried check needs the buyer's approval again when a definition the requirement depends on changed
-      const oldDefs = replaces ? new Map((docExtracted(c, replaces)?.definitions ?? []).map((x) => [x.term.toLowerCase(), x.text])) : new Map<string, string>();
-      const newDefs = new Map((ex.definitions ?? []).map((x) => [x.term.toLowerCase(), x.text]));
+      // a carried check needs the buyer's approval again when a definition the requirement uses, or a clause or annex it
+      // refers to, changed (phase 4.1: a price changed in Annex B while the main wording "the price in Annex B" did not)
+      const rev = old.length ? documentRevision(c, p.id, d.id, replaces) : null;
       for (const n of chosen) {
         const o = old.find((a) => a.excerpt === n.excerpt); if (!o) continue;
-        const changed = (n.dependsOn ?? []).filter((k) => k.startsWith('term:') && oldDefs.get(k.slice(5)) !== newDefs.get(k.slice(5)));
-        carryChecks(c.db, p.id, o.id, n.id, changed.length ? `definition changed: ${changed.map((k) => k.slice(5)).join(', ')}` : null);
+        const because = rev?.diff.affected.find((a) => a.requirement.excerpt === n.excerpt)?.because ?? [];
+        carryChecks(c.db, p.id, o.id, n.id, because.length ? because.join('; ') : null);
       }
       c.db.prepare('INSERT INTO requirement_sets (id, org_id, project_id, version, requirements_enc, count, approved_by, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(newId(), p.org_id, p.id, prev.version + 1, vault(c.cfg).sealJson(items), items.length, c.user!.id, now());
       return prev.version + 1;
@@ -310,6 +315,16 @@ export function documentAccount(db: Db, cfg: Config, pid: string): { id: string;
     return { id: x.id, filename: x.filename, total: a.length, counts, undecided: ex.requirements.filter((r) => r.candidate && !approved.has(r.id)).length };
   });
 }
+/** Every requirement and possible requirement in the project's current documents, and whether it is approved (phase 4.6
+ *  obligation register). An earlier version replaced by a newer approved document is left out, as in documentAccount. */
+export function documentItems(db: Db, cfg: Config, pid: string): { id: string; excerpt: string; candidate?: 'potential' | 'ambiguous'; approved: boolean; importance: string }[] {
+  if (!cfg.vault) return [];
+  const items = approvedRequirements(db, cfg, pid).items; const approved = new Set(items.map((x) => x.id)); const used = new Set(items.map((x) => x.source.documentId));
+  const docs = db.prepare(`SELECT id, extracted_enc FROM documents WHERE project_id = ? AND purpose = 'requirements' AND state = 'ready' ORDER BY created_at`).all(pid) as { id: string; extracted_enc: Uint8Array | null }[];
+  const replaced = (i: number) => !used.has(docs[i]!.id) && docs.slice(i + 1).some((n) => used.has(n.id));
+  return docs.filter((x, i) => x.extracted_enc && !replaced(i)).flatMap((x) => cfg.vault!.openJson<Extracted>(x.extracted_enc!).requirements
+    .map((r) => ({ id: r.id, excerpt: r.excerpt, ...(r.candidate ? { candidate: r.candidate } : {}), approved: approved.has(r.id), importance: r.importance })));
+}
 /** Every sentence of the document and the class it ended in: nothing is skipped silently (phase 1.6). */
 const KIND_TEXT: Record<AccountedSegment['kind'], [string, string]> = { requirement: ['Requirement', 'Шаардлага'], potential: ['Possible requirement', 'Боломжит шаардлага'], ambiguous: ['Unclear', 'Тодорхойгүй'], definition: ['Definition', 'Тодорхойлолт'], context: ['Context', 'Контекст'], excluded: ['Not a software check', 'Програмын шалгалт биш'], unreadable: ['Unreadable', 'Уншигдаагүй'] };
 function accountCard(c: Ctx, ex: Extracted): string {
@@ -320,6 +335,38 @@ function accountCard(c: Ctx, ex: Extracted): string {
 <div class="counts">${(Object.keys(KIND_TEXT) as AccountedSegment['kind'][]).map((k) => `<div class="${k === 'requirement' ? 'ok' : k === 'potential' || k === 'ambiguous' ? 'warn' : 'muted'}"><span>${h(c.l(...KIND_TEXT[k]))}</span><b>${n(k)}</b></div>`).join('')}</div>
 ${open ? `<p class="notice">${c.l(`${open} sentence(s) may be requirements but are not selected: review them in the list below before you approve. Coverage is never shown as complete while they are undecided.`, `${open} өгүүлбэр шаардлага байж магадгүй ч сонгогдоогүй: батлахаасаа өмнө доорх жагсаалтаас хянана уу. Шийдэгдээгүй байх хугацаанд хамрах хүрээг бүрэн гэж харуулахгүй.`)}</p>` : ''}
 <details><summary>${c.l('Sentences that are not requirements, and why', 'Шаардлага биш өгүүлбэрүүд, шалтгаан')}</summary><div class="tbl-wrap"><table class="tbl"><tbody>${a.filter((x) => !['requirement', 'potential', 'ambiguous'].includes(x.kind)).slice(0, 300).map((x) => `<tr><td><span class="pill pill-muted">${h(c.l(...KIND_TEXT[x.kind]))}</span></td><td>${h(x.text)}<div class="muted small">${h(x.reason)}</div></td></tr>`).join('')}</tbody></table></div></details></section>`;
+}
+/** Questions for the buyer before approval (phase 4.1): unclear quality words, possible contradictions, material the
+ *  document refers to but does not contain, and terms written as defined but never defined. */
+function questionsCard(c: Ctx, ex: Extracted): string {
+  const q = ex.questions ?? []; if (!q.length) return '';
+  const K: Record<BuyerQuestion['kind'], [string, string]> = { ambiguous: ['Unclear', 'Тодорхойгүй'], contradiction: ['Possible contradiction', 'Зөрчилтэй байж магадгүй'], missing_reference: ['Missing material', 'Дутуу материал'], undefined_term: ['Undefined term', 'Тодорхойлоогүй нэр томьёо'] };
+  return `<section class="card" id="questions"><h2>${c.l(`Questions before you approve (${q.length})`, `Батлахаас өмнөх асуулт (${q.length})`)}</h2><p class="muted small">${c.l('Found by rules in the text, not by AI. Answer them by rewriting the plain-words line of a requirement, leaving one out, or uploading the missing material. They never change a requirement by themselves.', 'Текстээс дүрмээр олсон, AI биш. Шаардлагын «энгийн үгээр» мөрийг засах, шаардлагыг хасах эсвэл дутуу материалыг оруулж хариулна уу. Асуулт өөрөө шаардлагыг өөрчлөхгүй.')}</p><ul class="qlist">${q.map((x) => `<li><span class="pill pill-warn">${h(c.l(...K[x.kind]))}</span> ${h(c.lang === 'mn' ? x.mn : x.en)}</li>`).join('')}</ul></section>`;
+}
+/** A document as a version for comparison; clause digests are recomputed from the parsed text for documents read before 4.1. */
+function versionOf(c: Ctx, id: string): Parameters<typeof revisionDiff>[0] | null {
+  const ex = docExtracted(c, id); if (!ex) return null;
+  let sections = ex.sections;
+  if (!sections) { const r = c.db.prepare('SELECT parsed_enc FROM documents WHERE id = ?').get(id) as { parsed_enc: Uint8Array | null } | undefined; sections = r?.parsed_enc ? sectionDigests(vault(c.cfg).openJson<ParsedDocument>(r.parsed_enc)) : {}; }
+  return { requirements: ex.requirements, definitions: ex.definitions ?? [], sections };
+}
+/** What changed against the previous requirements document of the project (phase 4.1 revisions). */
+export function documentRevision(c: Ctx, pid: string, did: string, previous?: string): { previous: { id: string; filename: string }; diff: RevisionDiff } | null {
+  const me = c.db.prepare('SELECT created_at FROM documents WHERE id = ?').get(did) as { created_at: string } | undefined; if (!me) return null;
+  const prev = (previous ? c.db.prepare(`SELECT id, filename FROM documents WHERE id = ? AND project_id = ? AND state = 'ready' AND purpose = 'requirements'`).get(previous, pid)
+    : c.db.prepare(`SELECT id, filename FROM documents WHERE project_id = ? AND id != ? AND state = 'ready' AND purpose = 'requirements' AND created_at <= ? ORDER BY created_at DESC LIMIT 1`).get(pid, did, me.created_at)) as { id: string; filename: string } | undefined;
+  if (!prev) return null;
+  const a = versionOf(c, prev.id), b = versionOf(c, did); if (!a || !b) return null;
+  return { previous: prev, diff: revisionDiff(a, b) };
+}
+function revisionCard(c: Ctx, pid: string, did: string): string {
+  const r = documentRevision(c, pid, did); if (!r) return '';
+  const { diff: d } = r; const n = d.added.length + d.removed.length + d.changed.length + d.affected.length;
+  const li = (s: string) => `<li>${s}</li>`; const q = (s: string) => `“${h(s.length > 140 ? `${s.slice(0, 139)}…` : s)}”`;
+  return `<section class="card" id="revision"><h2>${c.l(`Compared with ${h(r.previous.filename)}`, `${h(r.previous.filename)}-тай харьцуулахад`)}</h2>
+<div class="counts"><div class="${d.added.length ? 'warn' : 'muted'}"><span>${c.l('Added', 'Нэмэгдсэн')}</span><b>${d.added.length}</b></div><div class="${d.removed.length ? 'warn' : 'muted'}"><span>${c.l('Removed', 'Хасагдсан')}</span><b>${d.removed.length}</b></div><div class="${d.changed.length ? 'warn' : 'muted'}"><span>${c.l('Changed', 'Өөрчлөгдсөн')}</span><b>${d.changed.length}</b></div><div class="${d.affected.length ? 'bad' : 'muted'}"><span>${c.l('Same words, depends on a change', 'Үг нь адил, хамаарах зүйл нь өөрчлөгдсөн')}</span><b>${d.affected.length}</b></div><div class="ok"><span>${c.l('Unchanged', 'Өөрчлөгдөөгүй')}</span><b>${d.unchanged.length - d.affected.length}</b></div></div>
+${n ? `<ul class="qlist">${d.changed.map((x) => li(`${c.l('Changed', 'Өөрчлөгдсөн')}: ${q(x.to.excerpt)}${x.values.length ? ` <span class="muted small">(${h(x.values.join(', '))})</span>` : ''}`)).join('')}${d.affected.map((x) => li(`${c.l('Needs approval again', 'Дахин батлах шаардлагатай')}: ${q(x.requirement.excerpt)} <span class="muted small">(${h(x.because.join('; '))})</span>`)).join('')}${d.added.map((x) => li(`${c.l('Added', 'Нэмэгдсэн')}: ${q(x.excerpt)}`)).join('')}${d.removed.map((x) => li(`${c.l('Removed', 'Хасагдсан')}: ${q(x.excerpt)}`)).join('')}</ul>
+<p class="muted small">${c.l('If this document replaces the earlier one, choose it below: checks of unchanged requirements carry over, and those whose referenced clause, annex or definition changed need your approval again.', 'Энэ баримт өмнөхийг орлох бол доор сонгоно уу: өөрчлөгдөөгүй шаардлагын шалгалт шилжинэ, харин хамаарах заалт, хавсралт, тодорхойлолт нь өөрчлөгдсөн шаардлагын шалгалтыг дахин батлах хэрэгтэй.')}</p>` : `<p class="muted">${c.l('No differences in the requirements.', 'Шаардлагад ялгаа алга.')}</p>`}</section>`;
 }
 const replaceChoice = (c: Ctx, pid: string, did: string) => {
   const docs = c.db.prepare(`SELECT id, filename FROM documents WHERE project_id = ? AND id != ? AND state = 'ready' ORDER BY created_at`).all(pid, did) as { id: string; filename: string }[];

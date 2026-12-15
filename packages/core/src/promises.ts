@@ -62,6 +62,10 @@ const assertionWords = (a: Assertion): string => {
     case 'textInRow': return CLEAN(`${a.row} ${a.text}`);
     case 'urlPath': return CLEAN(a.equals);
     case 'visible': case 'notVisible': return CLEAN('role' in a.target ? a.target.name : 'label' in a.target ? a.target.label : 'text' in a.target ? a.target.text : '');
+    // the wording-free checks look for exactly what they are named after (phase 5 kit: a passing confirmationShown was
+    // reported as "none of them looks for confirmation")
+    case 'confirmationShown': return 'confirmation confirmed confirm';
+    case 'rowChanged': return CLEAN(`${a.row} ${(a.toState ?? []).join(' ')}`);
     default: return '';
   }
 };

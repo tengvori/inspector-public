@@ -121,7 +121,8 @@ export function includedRetest(db: Db, retestOf: string | null, at = Date.now())
   if (!e || e.status === 'revoked') return null;
   if (e.kind === 'subscription' && !usable(effectiveStatus(e, at))) return null;
   const charge = (kind: ChargeKind): Charge => ({ productId: root.product_id!, entitlementId: root.entitlement_id, kind });
-  const later = db.prepare(`SELECT 1 FROM jobs WHERE parent_job_id IS NULL AND (id = ? OR retest_of = ?) AND created_at > ?`).get(root.id, root.id, of.created_at);
+  // insertion order (rowid), not created_at: two runs can start within the same millisecond
+  const later = db.prepare(`SELECT 1 FROM jobs WHERE parent_job_id IS NULL AND (id = ? OR retest_of = ?) AND rowid > (SELECT rowid FROM jobs WHERE id = ?)`).get(root.id, root.id, of.id);
   if (['failed', 'partial', 'cancelled'].includes(of.state) && platformStop(of.stop_reason) && !later) return charge('recovery');
   return retestsUsed(db, e, root.id, at) < product(root.product_id).limits.retests ? charge('retest') : null;
 }

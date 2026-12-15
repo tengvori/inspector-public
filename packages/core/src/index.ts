@@ -18,3 +18,4 @@ export * from './isolation.js';
 export * from './wordfree.js';
 export * from './templates.js';
 export * from './apiexpect.js';
+export * from './register.js';

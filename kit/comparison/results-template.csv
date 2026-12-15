@@ -1,0 +1,3 @@
+path,label,build,item,verdict,evidence,minutes_total,minutes_manual,cost_usd,notes
+manual-checklist,UNKNOWN,v1,brokenLink,,,,,,"not run yet"
+tengvori-ai,UNKNOWN,v1,brokenLink,,,,,,"AI switched off; no paid model call authorised"

@@ -41,7 +41,21 @@ export const TEMPLATES: Template[] = [
   { id: 'duplicate_prevention', changesData: true, title: { en: 'Duplicates are refused', mn: 'Давхардлыг хориглоно' }, explain: { en: 'Doing the same action twice is refused the second time (approved test environments only).', mn: 'Ижил үйлдлийг хоёр дахь удаа хийхэд татгалзана (зөвхөн батлагдсан тест орчинд).' },
     fields: [PAGE, f('button', 'button', 'Action button text', 'Үйлдлийн товч'), f('text', 'text', 'Refusal message', 'Татгалзах мессеж'), ROLE] },
 ];
+// a real form has more than one field (phase 4.2): the action templates take every field to fill before the button,
+// as "Label = value" pairs; a value that names an approved test value is typed, any other value is an option to choose
+const FILLS = f('fills', 'words', 'Fields to fill before the button (optional): Label = approved test value or option to choose, separated by ;', 'Товчноос өмнө бөглөх талбар (сонголтоор): Шошго = батлагдсан тест утга эсвэл сонголт, ;-ээр тусгаарлана', true);
+for (const t of TEMPLATES) if (['confirmation', 'duplicate_prevention', 'persisted_state', 'status_transition'].includes(t.id)) t.fields.splice(1, 0, FILLS);
 export const template = (id: string) => TEMPLATES.find((t) => t.id === id);
+/** "Full name = patientName; Time = 09:00" → fill and select steps. Malformed pairs are refused with a plain reason. */
+function fillSteps(spec: string, syntheticValues: Record<string, string>): TestCase['steps'] {
+  const out: TestCase['steps'] = [];
+  for (const part of spec.split(';').map((x) => x.trim()).filter(Boolean).slice(0, 12)) {
+    const i = part.indexOf('='); const label = i > 0 ? part.slice(0, i).trim() : ''; const value = i > 0 ? part.slice(i + 1).trim() : '';
+    if (!label || !value || label.length > 80 || value.length > 80) throw new Error(`"${part.slice(0, 40)}" must be written as Label = value`);
+    out.push(value in syntheticValues ? { op: 'fill', target: { label }, value: { synthetic: value } } : { op: 'select', target: { label }, option: value });
+  }
+  return out;
+}
 
 /** Compile a filled template to a test case. Throws with a plain reason for a missing or malformed value. The case
  *  still has to pass validatePlan for the grant (paths, roles, synthetic values, destructive controls, writes). */
@@ -52,13 +66,14 @@ export function compileTemplate(id: string, v: Record<string, string>, caseId: s
     if (!x && !fl.optional) throw new Error(`"${fl.label.en}" is required`);
     if (x && fl.kind === 'path' && !/^\/[^\s]{0,200}$/.test(x)) throw new Error(`"${fl.label.en}" must be an address on the site, starting with /`);
     if (x && fl.kind === 'synthetic' && !(x in syntheticValues)) throw new Error(`"${fl.label.en}" must be one of the approved test values: ${Object.keys(syntheticValues).join(', ') || 'none'}`);
-    if (x.length > 200) throw new Error(`"${fl.label.en}" is too long`);
+    if (x.length > (fl.name === 'fills' ? 600 : 200)) throw new Error(`"${fl.label.en}" is too long`);
   }
   const g = (k: string) => (v[k] ?? '').trim();
   const nav = { op: 'navigate' as const, path: g('path') };
   const btn = (name: string): Locator => ({ role: 'button', name });
   const words = g('state').split(/[,;]/).map((w) => w.trim()).filter(Boolean).slice(0, 8);
   const press = { op: 'click' as const, target: btn(g('button')) };
+  const fills = fillSteps(g('fills'), syntheticValues);
   let steps: TestCase['steps'] = [nav]; let assertions: Assertion[] = [];
   switch (t.id) {
     case 'page_available': assertions = [{ kind: 'httpOk' }, { kind: 'urlPath', equals: g('path').split('?')[0]! }]; break;
@@ -68,11 +83,11 @@ export function compileTemplate(id: string, v: Record<string, string>, caseId: s
     case 'input_boundary': steps = [nav, { op: 'fill', target: { label: g('field') }, value: { synthetic: g('value') } }, press]; assertions = [{ kind: 'textPresent', text: g('text') }]; break;
     case 'access_refused': assertions = [{ kind: 'textAbsent', text: g('text') }, ...(g('refusal') ? [{ kind: 'textPresent' as const, text: g('refusal') }] : [])]; break;
     case 'expected_value': assertions = g('row') ? [{ kind: 'textInRow', row: g('row'), text: g('text') }] : [{ kind: 'textPresent', text: g('text') }]; break;
-    case 'confirmation': steps = [nav, ...(g('field') && g('value') ? [{ op: 'fill' as const, target: { label: g('field') }, value: { synthetic: g('value') } }] : []), press]; assertions = [{ kind: 'confirmationShown' }]; break;
-    case 'persisted_state': steps = [nav, press, nav]; assertions = [{ kind: 'rowChanged', row: g('row'), toState: words }]; break;
-    case 'status_transition': steps = [nav, press]; assertions = [{ kind: 'rowChanged', row: g('row'), toState: words }]; break;
+    case 'confirmation': steps = [nav, ...(g('field') && g('value') ? [{ op: 'fill' as const, target: { label: g('field') }, value: { synthetic: g('value') } }] : []), ...fills, press]; assertions = [{ kind: 'confirmationShown' }]; break;
+    case 'persisted_state': steps = [nav, ...fills, press, nav]; assertions = [{ kind: 'rowChanged', row: g('row'), toState: words }]; break;
+    case 'status_transition': steps = [nav, ...fills, press]; assertions = [{ kind: 'rowChanged', row: g('row'), toState: words }]; break;
     case 'record_check': assertions = [{ kind: 'textInRow', row: g('row'), text: g('text') }]; break;
-    case 'duplicate_prevention': steps = [nav, press, nav, press]; assertions = [{ kind: 'textPresent', text: g('text') }]; break;
+    case 'duplicate_prevention': steps = [nav, ...fills, press, nav, ...fills, press]; assertions = [{ kind: 'textPresent', text: g('text') }]; break;
   }
   if ((t.id === 'persisted_state' || t.id === 'status_transition') && !words.length) throw new Error('"the new state" needs at least one word from the requirement');
   return { id: caseId, requirementIds: [requirementId], title: `${t.title.en}: ${Object.values(v).filter(Boolean).join(' · ').slice(0, 100)}`, ...(g('role') ? { role: g('role') } : {}), steps, assertions,

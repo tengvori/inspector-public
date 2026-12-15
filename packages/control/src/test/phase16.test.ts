@@ -185,5 +185,36 @@ test('HTTP: a new contract version whose definition changed sends the carried ch
   await approveDoc(doc('$1000'), v1);
   const carried = db.prepare(`SELECT state, created_via FROM template_checks WHERE project_id = ? AND created_via LIKE 'carried%' ORDER BY created_via`).all(pid) as { state: string; created_via: string }[];
   assert.deepEqual(carried.map((x) => x.state).sort(), ['approved', 'proposed'], 'the home-page check is carried as approved; the Premium check waits for the buyer');
-  assert.ok(carried.some((x) => /definition changed: premium customer/.test(x.created_via)));
+  assert.ok(carried.some((x) => /the definition of "premium customer" changed/.test(x.created_via)));
+});
+
+test('HTTP (phase 4.1): a price changed in an annex while the main wording did not: the carried check goes back for approval; the page shows the revision and the questions', async () => {
+  const c = new Client(); await c.get('/signup'); await c.post('/signup', { name: 'B', email: 'annex41@example.test', password: 'correct horse battery', terms: '1' });
+  db.prepare('UPDATE users SET email_verified_at = ? WHERE email = ?').run(now(), 'annex41@example.test');
+  db.prepare("DELETE FROM login_failures WHERE key LIKE 'signup:%'").run();
+  await c.get('/new'); const pid = (await c.post('/new', { url: fx.origin + '/', purpose: 'accept' })).location!.split('/')[2]!;
+  await c.get(`/p/${pid}/permission`); await c.post(`/p/${pid}/permission`, { owner: '1', scope: '1' });
+  grantPilot(db, (db.prepare('SELECT org_id FROM projects WHERE id = ?').get(pid) as { org_id: string }).org_id, 'contract', 'founder', { credits: 1 });
+  const doc = (price: string) => `# SOW\n## 3 Checkout\n- The shop must charge each product at the price listed in Annex B.\n- The home page must open without errors.\n- The checkout must be fast.\n## Annex B — Price list\n| Product | Price |\n|---|---|\n| Mug | ${price} |\n`;
+  const upload = async (text: string) => { await c.get(`/p/${pid}/requirements`); const up = await c.upload(`/p/${pid}/requirements/upload`, 'sow.md', text); return up.location!.split('/')[4]!; };
+  const approve = async (did: string, replaces?: string) => { const rv = await c.get(`/p/${pid}/d/${did}`); await c.post(`/p/${pid}/d/${did}/approve`, { inc: [...rv.body.matchAll(/name="inc" value="(R-[0-9a-f]{6})" checked/g)].map((m) => m[1]!), ...(replaces ? { replaces } : {}) }); return rv.body; };
+  const v1 = await upload(doc('$12.00'));
+  const page1 = await approve(v1);
+  assert.match(page1, /Questions before you approve/); assert.match(page1, /what counts as &quot;fast&quot;|what counts as "fast"/);
+  for (const o of [...(await c.get(`/p/${pid}/checks`)).body.matchAll(/<option value="(R-[0-9a-f]{6})">/g)].map((m) => m[1]!)) { await c.get(`/p/${pid}/checks`); await c.post(`/p/${pid}/checks`, { requirement: o, template: 'page_available', v_path: '/' }); }
+  for (const id of [...(await c.get(`/p/${pid}/checks`)).body.matchAll(/\/checks\/([\w-]{16})\/approve/g)].map((m) => m[1]!)) { await c.get(`/p/${pid}/checks`); await c.post(`/p/${pid}/checks/${id}/approve`, {}); }
+  const v2 = await upload(doc('$15.00'));
+  const page2 = await approve(v2, v1);
+  assert.match(page2, /Compared with sow\.md/); assert.match(page2, /Needs approval again/); assert.match(page2, /\(B changed\)/);
+  const carried = db.prepare(`SELECT state, created_via FROM template_checks WHERE project_id = ? AND created_via LIKE 'carried%'`).all(pid) as { state: string; created_via: string }[];
+  assert.ok(carried.some((x) => x.state === 'proposed' && /B changed/.test(x.created_via)), 'the Annex B check waits for the buyer');
+  assert.ok(carried.some((x) => x.state === 'approved'), 'checks of requirements that depend on nothing that changed stay approved');
+  // phase 4.6: the coverage page carries the obligation register: exact funnel, one state per requirement, the undecided sentence
+  const cov = (await c.get(`/p/${pid}/coverage`)).body;
+  assert.match(cov, /From the contract to proof/);
+  const tiles = [...cov.matchAll(/<span>(Found in your documents|Approved|With a check that can run|Attempted|Verified)<\/span><b>(\d+)<\/b>/g)].slice(0, 5).map((m) => [m[1], Number(m[2])]);
+  assert.deepEqual(tiles.map((t) => t[0]), ['Found in your documents', 'Approved', 'With a check that can run', 'Attempted', 'Verified']);
+  assert.equal(tiles[4]![1], 0, 'nothing is verified before an inspection ran');
+  assert.match(cov, /State, reason and next action/); assert.match(cov, /Run an inspection|Prepare and approve a check/);
+  assert.match(cov, /more from your documents: not approved \(\d+ left out, \d+ undecided\)/);
 });

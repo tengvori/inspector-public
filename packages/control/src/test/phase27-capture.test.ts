@@ -23,6 +23,7 @@ const png = (bytes: number) => Buffer.concat([PNG, Buffer.alloc(Math.max(0, byte
 
 function setup(db: Db, prod: 'website_check' | 'delivery' | 'contract' | 'monitoring', o: { revoked?: boolean } = {}) {
   tenant(db, 'o1', 'u1', 'a@example.test');
+  setSetting(db, 'evidence_capture_cap', '1', 'founder');   // provisional policy, off by default: these tests switch it on
   db.prepare("INSERT INTO projects (id, org_id, name, url, origin, purpose, created_at) VALUES ('p1', 'o1', 'P', 'https://a.example/', 'https://a.example', 'accept', '2026-01-01')").run();
   db.prepare(`INSERT INTO plans (id, org_id, project_id, revision, plan_json, digest, approved_at) VALUES ('x', 'o1', 'p1', 1, '{}', 'd', '2026-01-01')`).run();
   let ent: string | null = null;
@@ -66,12 +67,12 @@ for (const prod of ['website_check', 'delivery', 'contract', 'monitoring'] as co
   }));
 }
 
-test('a withdrawn purchase captures within the free allowance; capture bound can be switched off', withDir('p27-cap-revoked', async (dir, path) => {
+test('a withdrawn purchase captures within the free allowance; with the bound off (the default) nothing is refused and bytes are still counted', withDir('p27-cap-revoked', async (dir, path) => {
   const db = openDb(path);
   try {
     const id = setup(db, 'contract', { revoked: true });
     assert.equal(captureCapBytes(db, id), product('website_check').limits.evidenceMb * MiB);
-    setSetting(db, 'evidence_capture_cap', '0', 'founder');
+    db.prepare("DELETE FROM platform_settings WHERE key = 'evidence_capture_cap'").run();   // the default
     db.prepare('UPDATE jobs SET evidence_bytes = ? WHERE id = ?').run(30 * MiB, id);
     assert.equal(await upload(db, dir, id, 'E1-a.png', png(100)), 200, 'switched off: stored, still counted');
     assert.equal(bytesOf(db, id).b, 30 * MiB + 100);

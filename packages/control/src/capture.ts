@@ -4,14 +4,16 @@
 // can never together exceed the allowance. A failed write gives its reservation back. A screenshot that does not fit is
 // not stored and is counted; the report says how many were not kept and why (the checks and verdicts are complete:
 // verification uses the observations, not the image files). Retention (retention.ts) then applies the pool and period
-// rules to what was stored. Platform switch `evidence_capture_cap` = '0' turns the capture bound off (default on).
+// rules to what was stored. A new commercial policy, so it is provisional and OFF until the founder approves it (master
+// directive 1-2.6 §3): platform switch `evidence_capture_cap` = '1' turns the bound on; bytes are counted either way, and
+// with the bound off the hourly retention run enforces the allowance as before.
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { product, type Product } from '@tengvori/core';
 import { type Db, event, setting } from './db.js';
 
 const MiB = 1024 * 1024;
-export const captureBounded = (db: Db) => setting(db, 'evidence_capture_cap') !== '0';
+export const captureBounded = (db: Db) => setting(db, 'evidence_capture_cap') === '1';
 
 /** The job whose allowance a run's evidence uses: the inspection itself, or the parent of an AI-assisted browser phase. */
 const owner = (db: Db, jobId: string): string => (db.prepare('SELECT parent_job_id FROM jobs WHERE id = ?').get(jobId) as { parent_job_id: string | null } | undefined)?.parent_job_id ?? jobId;

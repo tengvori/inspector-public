@@ -80,3 +80,8 @@ test('circular expectations: an expected value read from the page under judgment
   assert.deepEqual(circularExpectations(c([{ kind: 'textPresent', text: 'Active jobs: 3' }]), 'The page shows Active jobs: 3 for staff.', page), [], 'the requirement itself states the value');
   assert.deepEqual(circularExpectations(c([{ kind: 'textPresent', text: 'Confirmed' }]), 'Staff see the number of open jobs.', page), [], 'a word is the application vocabulary, not a copied value');
 });
+
+test('a wording-free check covers the promise it is named after: confirmationShown covers "confirmation", rowChanged the state words', () => {
+  assert.deepEqual(uncoveredPromises('After booking, the patient must see a confirmation.', [{ kind: 'confirmationShown' }]), []);
+  assert.deepEqual(uncoveredPromises('After booking, the patient must see a confirmation.', [{ kind: 'httpOk' }]).map((p) => p.word), ['confirmation'], 'an unrelated check still does not');
+});
