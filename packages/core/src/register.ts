@@ -61,6 +61,8 @@ export function obligationRegister(input: RegisterInput): Register {
       : { state: 'confirmed_failure', reason: why, next: 'fix_and_retest' });
     else if (st === 'MANUAL_REQUIRED') Object.assign(row, { state: 'untested', reason: why || 'only a person can judge it', next: 'person_judges' });
     else if (st === 'NOT_APPLICABLE') Object.assign(row, { state: 'out_of_scope', reason: why || 'not applicable to this software', next: 'none' });
+    // run 3: an undecided check that names a person (a status label instead of a confirmation) goes to a person, like a disputed failure
+    else if (st === 'INCONCLUSIVE' && /a person should decide/i.test(why)) Object.assign(row, { state: 'human_review', reason: why, next: 'review_finding' });
     else if (st === 'BLOCKED_ACCESS' || BLOCKED.test(why)) Object.assign(row, { state: 'blocked', reason: why, next: 'give_access' });
     else if (OURS.test(why) || OURS.test(cur.run.stopReason ?? '')) Object.assign(row, { state: 'blocked', reason: why || 'the inspection stopped on our side', next: 'recovery_run' });
     else if (NOT_FOUND.test(why)) Object.assign(row, { state: 'not_found', reason: why, next: 'locate_feature' });

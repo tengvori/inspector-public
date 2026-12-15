@@ -225,6 +225,9 @@ export function linkPlausible(o: Obligation, c: TestCase, i: number, expected?: 
   // the action, never by the operation having succeeded; a changed record only by that record's own row.
   if (a.kind === 'confirmationShown') return confirms(o) && (o.kind === 'visible' || o.kind === 'outcome') && changing(c).length
     ? { ok: true, why: 'checks that the application answered the action with a confirmation' } : { ok: false, why: 'an answer to the action shows only a promised confirmation' };
+  // run 3: a repeated action that does not go through shows only a promise that a duplicate is refused
+  if (a.kind === 'duplicateRefused') return (o.kind === 'refusal' || o.kind === 'outcome') && promiseWords(o).some((w) => /^(duplic|twice|again|double|same|давхар|дахин|хоёр)/.test(w)) && changing(c).length >= 2
+    ? { ok: true, why: 'repeats the action and checks that the second attempt does not go through' } : { ok: false, why: 'a refused repeat shows only a promise that duplicates are refused, and only when the case repeats the action' };
   if (a.kind === 'rowChanged') {
     if (confirms(o) || !['outcome', 'visible', 'persisted'].includes(o.kind)) return { ok: false, why: 'a changed row shows what happened to a record, not this promise' };
     const pressed = changing(c).some(({ s }) => s.op === 'click' && locName(s.target).toLowerCase().includes(a.row.toLowerCase()));

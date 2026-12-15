@@ -27,8 +27,11 @@ const doc = (id, statement, importance, extra) => ({ id, statement, importance, 
 const GUIDED = [
   { clause: '2.3', req: doc('R-k23', 'After booking, the patient must see a confirmation.', 'critical'), template: 'confirmation',
     values: { path: '/book', fills: 'Full name = patientName; Email = patientEmail; Time = 10:00', button: 'Confirm booking' } },
-  // 2.2 "a booked time must not be bookable again": the duplicate template needs the refusal wording, which a buyer of
-  // version 1 cannot know (version 1 shows none); left without a check rather than guessed
+  // 2.2 "a booked time must not be bookable again": until run 3 the duplicate template needed the refusal wording, which a
+  // buyer of version 1 cannot know. Run 3: without wording the second attempt simply must not go through (duplicateRefused).
+  // A time the confirmation check does not use, so the two cases do not share a booking.
+  { clause: '2.2', req: doc('R-k22', 'A time that is already booked must not be bookable again.', 'critical'), template: 'duplicate_prevention',
+    values: { path: '/book', fills: 'Full name = patientName; Email = patientEmail; Time = 11:00', button: 'Confirm booking' } },
 ];
 const role = (name, kinds) => kinds.map((k) => ({ id: `RA-${name.replace(/\W/g, '')}-${k}`, statement: `${name}: ${k}`, importance: 'critical', source: { kind: 'developer_handover', ref: 'test accounts' }, method: 'access', accessCheck: { role: name, kind: k } }));
 
@@ -41,7 +44,7 @@ async function inspect(version) {
     const base = websiteCheckPlan('kit', 1);
     const cases = GUIDED.map((x, i) => compileTemplate(x.template, x.values, `G${i + 1}`, x.req.id, SYN));
     const plan = { ...base, requirements: [...base.requirements, ...role('Patient', ['signin', 'allowed', 'denied']), ...role('Clinic staff', ['signin', 'allowed']), ...g.requirements, ...GUIDED.map((x) => x.req),
-      doc('R-k22', 'A time that is already booked must not be bookable again.', 'critical'), doc('R-k24', 'Patients must be able to cancel their own booking.', 'important')],
+      doc('R-k24', 'Patients must be able to cancel their own booking.', 'important')],
       access: [{ role: 'Patient', loginPath: '/login', allowed: ['/account'], denied: ['/admin'], crawl: true }, { role: 'Clinic staff', loginPath: '/login', allowed: ['/admin'], denied: [], crawl: false }],
       api: { base: g.base, checks: g.checks }, cases, syntheticValues: SYN };
     const grant = { id: 'G-kit', version: 1, origins: [fx.origin], environment: 'local_fixture', actionClass: 'synthetic_staging', maxPages: 20, maxRequests: 1500, maxSteps: 120, maxMinutes: 8,

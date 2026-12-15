@@ -24,6 +24,7 @@ const describe = (c: TestCase, i: number) => {
     case 'httpOk': return 'the page loads without an HTTP error';
     case 'noConsoleErrors': return 'the browser reports no JavaScript errors';
     case 'confirmationShown': return 'the application confirms the action right after it';
+    case 'duplicateRefused': return 'doing the same action again is refused';
     case 'rowChanged': return `the row for "${a.row}" shows the change after the action`;
   }
 };
@@ -39,6 +40,7 @@ const describeMn = (c: TestCase, i: number) => {
     case 'httpOk': return 'хуудас HTTP алдаагүй нээгдэнэ';
     case 'noConsoleErrors': return 'хөтөч JavaScript алдаа мэдээлэхгүй';
     case 'confirmationShown': return 'үйлдлийн дараа программ баталгаажуулалт харуулна';
+    case 'duplicateRefused': return 'ижил үйлдлийг дахин хийхэд татгалзана';
     case 'rowChanged': return `"${a.row}" мөр үйлдлийн дараа өөрчлөлтийг харуулна`;
   }
 };
@@ -103,7 +105,10 @@ export function caseResult(c: TestCase, attempts: CaseObservation[], obs: Observ
   }
   // a pass judged by an assumed outcome (or a check that covers the requirement only partly) is not adequate evidence
   if (vs[0] === 'PASS' && c.assumption) return { status: 'INCONCLUSIVE', reason: c.assumptionKind === 'discoverability' ? `passed only on wording or a place assumed for the outcome, not confirmed by what the application showed (${c.assumption})` : `passed only under an assumption that needs the buyer's confirmation (${c.assumption})`, failed: [], attempt: first };
-  return { status: vs[0]!, reason: vs[0] === 'PASS' ? 'all assertions observed' : first.error ?? 'incomplete observation', failed: [], attempt: first };
+  // run 3: an undecided check says why ("a status label is not a confirmation; a person should decide"), so the buyer
+  // report, the register and monitoring carry the reason instead of a generic "incomplete observation"
+  const undecided = first.assertions.find((x) => x.observed === null && x.detail)?.detail;
+  return { status: vs[0]!, reason: vs[0] === 'PASS' ? 'all assertions observed' : first.error ?? undecided ?? 'incomplete observation', failed: [], attempt: first };
 }
 
 /** Who an early stop is attributable to. Only 'target' and 'assertion' can speak about the inspected software. */

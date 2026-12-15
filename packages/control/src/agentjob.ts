@@ -24,7 +24,7 @@ import { currentPlan, inGrace, restoreUnusedCredit } from './billing.js';
 import { recordProvenance, refreshReviewState } from './review.js';
 import { jobCredentials } from './handover.js';
 import { jobApiAuth } from './apiaccess.js';
-import { admitWrittenEvidence, evidenceRecord } from './capture.js';
+import { evidenceRecord, reserveEvidence } from './capture.js';
 
 export type RunPhase = (plan: InspectionPlan, label: string) => Promise<Observations>;
 
@@ -57,12 +57,12 @@ export function directPhases(db: Db, cfg: { dataDir: string; vault?: import('./v
   const grant = JSON.parse(job.grant_json) as ScopeGrant;
   return async (plan, label) => {
     const prefix = `P${++n}`; const tmp = join(cfg.dataDir, 'evidence', job.id, `.${prefix}`);
-    const obs = await runJob({ jobId: job.id, grant, plan, startUrl: job.url, evidenceDir: tmp, shouldStop,
+    const obs = await runJob({ jobId: job.id, grant, plan, startUrl: job.url, evidenceDir: tmp, shouldStop, admitEvidence: (n) => reserveEvidence(db, job.id, n),
       credentials: plan.access?.length ? jobCredentials(db, cfg, job.project_id, plan.access.map((a) => a.role)) : [],
       ...(plan.api?.checks.some((ch) => ch.needsCredential) ? { apiAuth: jobApiAuth(db, cfg, job.project_id) ?? undefined } : {}) });
     event(db, job.id, 'progress', `${label}: ${obs.pages.length} page(s), ${obs.cases.length} check run(s)`);
     const out = prefixEvidence(obs, prefix, tmp, join(cfg.dataDir, 'evidence', job.id));
-    admitWrittenEvidence(db, cfg.dataDir, job.id, out.evidence.map((e) => e.file));   // bounded capture (C24): the parent's allowance
+    // bounded capture (C24): every screenshot reserved the parent's allowance before it was written (run 3)
     return out;
   };
 }

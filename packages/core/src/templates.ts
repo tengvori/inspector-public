@@ -39,7 +39,7 @@ export const TEMPLATES: Template[] = [
   { id: 'record_check', changesData: false, title: { en: 'Record shows a detail', mn: 'Бичлэгт мэдээлэл харагдана' }, explain: { en: 'The row or card of one record shows the promised detail.', mn: 'Нэг бичлэгийн мөрөнд амласан мэдээлэл харагдана.' },
     fields: [PAGE, f('row', 'text', 'Record', 'Бичлэг'), f('text', 'text', 'Detail it shows', 'Харагдах мэдээлэл'), ROLE] },
   { id: 'duplicate_prevention', changesData: true, title: { en: 'Duplicates are refused', mn: 'Давхардлыг хориглоно' }, explain: { en: 'Doing the same action twice is refused the second time (approved test environments only).', mn: 'Ижил үйлдлийг хоёр дахь удаа хийхэд татгалзана (зөвхөн батлагдсан тест орчинд).' },
-    fields: [PAGE, f('button', 'button', 'Action button text', 'Үйлдлийн товч'), f('text', 'text', 'Refusal message', 'Татгалзах мессеж'), ROLE] },
+    fields: [PAGE, f('button', 'button', 'Action button text', 'Үйлдлийн товч'), f('text', 'text', 'Refusal message (optional: without it the second attempt must simply not go through)', 'Татгалзах мессеж (сонголтоор: байхгүй бол хоёр дахь оролдлого зүгээр л амжилтгүй байх ёстой)', true), ROLE] },
 ];
 // a real form has more than one field (phase 4.2): the action templates take every field to fill before the button,
 // as "Label = value" pairs; a value that names an approved test value is typed, any other value is an option to choose
@@ -87,7 +87,7 @@ export function compileTemplate(id: string, v: Record<string, string>, caseId: s
     case 'persisted_state': steps = [nav, ...fills, press, nav]; assertions = [{ kind: 'rowChanged', row: g('row'), toState: words }]; break;
     case 'status_transition': steps = [nav, ...fills, press]; assertions = [{ kind: 'rowChanged', row: g('row'), toState: words }]; break;
     case 'record_check': assertions = [{ kind: 'textInRow', row: g('row'), text: g('text') }]; break;
-    case 'duplicate_prevention': steps = [nav, ...fills, press, nav, ...fills, press]; assertions = [{ kind: 'textPresent', text: g('text') }]; break;
+    case 'duplicate_prevention': steps = [nav, ...fills, press, nav, ...fills, press]; assertions = g('text') ? [{ kind: 'textPresent', text: g('text') }] : [{ kind: 'duplicateRefused' }]; break;
   }
   if ((t.id === 'persisted_state' || t.id === 'status_transition') && !words.length) throw new Error('"the new state" needs at least one word from the requirement');
   return { id: caseId, requirementIds: [requirementId], title: `${t.title.en}: ${Object.values(v).filter(Boolean).join(' · ').slice(0, 100)}`, ...(g('role') ? { role: g('role') } : {}), steps, assertions,

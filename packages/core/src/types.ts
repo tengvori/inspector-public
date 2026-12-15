@@ -96,9 +96,15 @@ export type Assertion =
   | { kind: 'urlPath'; equals: string }
   | { kind: 'httpOk' }
   | { kind: 'noConsoleErrors' }
-  /** right after the case's last action, the application answered it: a status message, alert, dialog, live region, or
-   *  new text that confirms. Wording-free; fails only when the action was accepted and no answer appeared */
+  /** right after the case's last accepted action, the application confirmed it: a message (status, alert, dialog, live
+   *  region, new text or the heading of the page reached) that appeared after that action, is about the acted record and
+   *  says the action went through. A status label ("Status: Booked"), a message that does not say so, or text that was
+   *  already there is no confirmation (run 3: needs a person instead of passing). Fails only when the action was accepted
+   *  and nothing answered it */
   | { kind: 'confirmationShown' }
+  /** the case repeats an action; the last attempt must not go through: refused by the server (4xx) or answered with a
+   *  refusal. Wording-free. Fails when the repeated action was accepted and confirmed again */
+  | { kind: 'duplicateRefused' }
   /** the row, list item or card that mentions `row` reads differently after the case's actions than before them, and
    *  (with `toState`) now shows one of the requirement's own words for the promised state that it did not show before.
    *  Fails when a data change was accepted and the row reads exactly as before; a change to some other state is no proof
@@ -282,7 +288,9 @@ export interface CaseObservation {
   /** granted controls pressed in this attempt and the request each produced */
   controlsUsed?: { control: string; method: string; url: string }[];
 }
-export interface EvidenceObject { id: string; kind: 'screenshot'; file: string; sha256: string; url: string; at: string }
+export interface EvidenceObject { id: string; kind: 'screenshot'; file: string; sha256: string; url: string; at: string;
+  /** set when this capture is not stored as taken: 'omitted' = the evidence allowance was full; 'write_failed' = storing it failed */
+  gap?: 'omitted' | 'write_failed' }
 
 export interface Observations {
   jobId: string; grantId: string; grantVersion: number; planDigest: string;

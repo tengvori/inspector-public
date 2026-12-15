@@ -85,3 +85,9 @@ test('a wording-free check covers the promise it is named after: confirmationSho
   assert.deepEqual(uncoveredPromises('After booking, the patient must see a confirmation.', [{ kind: 'confirmationShown' }]), []);
   assert.deepEqual(uncoveredPromises('After booking, the patient must see a confirmation.', [{ kind: 'httpOk' }]).map((p) => p.word), ['confirmation'], 'an unrelated check still does not');
 });
+
+// run 3 benchmark: a quoted control name is the trigger, not a destination the person reaches
+test('a quoted button name ("Save report") is not a promised destination', () => {
+  assert.deepEqual(uncoveredPromises('After "Save report", the user sees a confirmation that it went through.', [{ kind: 'confirmationShown' }]), []);
+  assert.deepEqual(uncoveredPromises('After saving, the user is taken to the report.', [{ kind: 'confirmationShown' }]).map((p) => p.word), ['report'], 'an unquoted destination still counts');
+});

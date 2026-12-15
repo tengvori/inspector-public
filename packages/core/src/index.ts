@@ -1,4 +1,5 @@
 export * from './types.js';
+export * from './values.js';
 export * from './policy.js';
 export * from './verifier.js';
 export * from './report.js';

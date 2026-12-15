@@ -275,6 +275,13 @@ export const MIGRATIONS: readonly string[] = [
    UPDATE jobs SET charge_kind = CASE WHEN retest_of IS NULL THEN 'base' ELSE 'retest' END WHERE entitlement_id IS NOT NULL AND parent_job_id IS NULL;
    ALTER TABLE jobs ADD COLUMN evidence_bytes INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE jobs ADD COLUMN evidence_omitted INTEGER NOT NULL DEFAULT 0;`,
+  // 32 (run 3, phase 4.7): developer responses and buyer resolutions on findings, append-only, beside the report (never
+  // inside it, never changing a verdict); deleted with the inspection
+  `CREATE TABLE finding_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, finding_id TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('developer_response','buyer_resolution')), state TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+     by_user TEXT REFERENCES users(id) ON DELETE SET NULL, role TEXT NOT NULL, at TEXT NOT NULL);
+   CREATE INDEX finding_notes_job ON finding_notes(job_id, id);`,
 ];
 
 export function openDb(path: string): Db {

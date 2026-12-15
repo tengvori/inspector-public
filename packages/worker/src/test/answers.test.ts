@@ -94,13 +94,13 @@ test('confirmationShown: a message that appears and vanishes before the check is
 test('rowChanged: the booked time reads differently afterwards, without assuming its wording', async () => {
   await fetch(origin + '/__reset', { method: 'POST' });
   const r = await first('/schedule', 'Book 09:00', { kind: 'rowChanged', row: '09:00' }, ['/schedule/book'], [{ op: 'navigate', path: '/schedule' }]);
-  assert.equal(r.observed, true); assert.match(r.detail, /the row for "09:00" changed from "09:00 Free Book 09:00" to "09:00 Taken"/);
+  assert.equal(r.observed, true); assert.match(r.detail, /the row for "09:00" changed from "09:00 Free" to "09:00 Taken"/);
 });
 
 test('rowChanged: an accepted booking whose row still reads as free fails', async () => {
   await fetch(origin + '/__reset', { method: 'POST' });
   const r = await first('/stuck', 'Book 09:00', { kind: 'rowChanged', row: '09:00' }, ['/stuck/book'], [{ op: 'navigate', path: '/stuck' }]);
-  assert.equal(r.observed, false); assert.match(r.detail, /still reads "09:00 Free Book 09:00"/);
+  assert.equal(r.observed, false); assert.match(r.detail, /still reads "09:00 Free"/);
 });
 
 test('a redirect after an approved change that leads to an address that acts is refused before the browser follows it', async () => {

@@ -22,9 +22,12 @@ const SIGNALS = ['confirmation', 'confirmed', 'receipt', 'invoice', 'summary', '
 const MESSAGES = ['email', 'e-mail', 'mail', 'notification', 'notified', 'sms', 'message', 'reminder', 'alert'];
 const REFUSALS = ['cannot', 'can not', 'must not', 'may not', 'not allowed', 'refused', 'rejected', 'prevented', 'blocked', 'denied', 'forbidden', 'no longer'];
 /** Wording an application uses when it refuses — enough to show a refusal without a negative assertion. */
-export const REFUSAL_WORDING = ['no longer', 'not available', 'unavailable', 'already', 'taken', 'cannot', 'can not', 'not allowed', 'refused', 'rejected', 'denied', 'forbidden', 'sorry', 'invalid', 'error', 'do not have access', 'no access', 'not permitted'];
-/** Wording an application uses when an action went through. Only new text outside message regions needs it: a status
- *  message, alert, dialog or live region that appeared after the action is an answer whatever it says (unless it refuses). */
+export const REFUSAL_WORDING = ['no longer', 'not available', 'unavailable', 'already', 'taken', 'cannot', 'can not', 'not allowed', 'refused', 'rejected', 'denied', 'forbidden', 'sorry', 'invalid', 'error', 'do not have access', 'no access', 'not permitted',
+  // Mongolian (run 3): already, duplicate, refused, not allowed, not permitted
+  'аль хэдийн', 'давхард', 'татгалз', 'хориотой', 'зөвшөөрөхгүй', 'зөвшөөрөгдөхгүй'];
+/** Wording an application uses when an action went through. Every confirmation needs it (run 3, founder decision: a new
+ *  message that does not say the action went through, or a status label, is no confirmation). Generic success words,
+ *  never the wording of a particular application. */
 export const CONFIRMATION_WORDING = ['confirm', 'success', 'thank', 'booked', 'reserved', 'scheduled', 'saved', 'created', 'added', 'placed', 'submitted', 'received', 'sent', 'updated', 'done', 'complete', 'cancelled', 'canceled', 'removed', 'deleted',
   'баталгаа', 'амжилттай', 'хадгалагд', 'захиалагд', 'илгээгд', 'цуцлагд', 'нэмэгд', 'бүртгэгд'];
 /** Wording of an answer that is not a confirmation: a refusal or an error. */
@@ -49,8 +52,10 @@ export function observablePromises(statement: string): Promise_[] {
   for (const w of SIGNALS) if (new RegExp(`\\b${w}\\b`).test(s)) add(w, 'signal');
   for (const w of MESSAGES) if (new RegExp(`\\b${w}\\b`).test(s)) add(w, 'message');
   for (const w of REFUSALS) if (s.includes(w)) { add(w, 'refusal'); break; }      // one refusal promise is enough
-  // "the reports page", "their order history" — a named destination the requirement says the person reaches
-  for (const w of DESTINATIONS) if (new RegExp(`\\b${w}\\b`).test(s)) { add(w, 'destination'); break; }
+  // "the reports page", "their order history" — a named destination the requirement says the person reaches. Quoted
+  // text names a control or a message (After "Save report" …), never a place the person reaches (run 3 benchmark)
+  const unquoted = CLEAN(statement.replace(/["“”«»][^"“”«»]{1,80}["“”«»]/g, ' '));
+  for (const w of DESTINATIONS) if (new RegExp(`\\b${w}\\b`).test(unquoted)) { add(w, 'destination'); break; }
   // a number the requirement itself states ("3 items", "$12.00", "30 days") is an expected value, not a page detail
   for (const m of s.matchAll(/(?:^|\s)(\$?\d+(?:[.,]\d+)?%?)(?=\s|$)/g)) add(m[1]!, 'value');
   return out;
@@ -65,6 +70,7 @@ const assertionWords = (a: Assertion): string => {
     // the wording-free checks look for exactly what they are named after (phase 5 kit: a passing confirmationShown was
     // reported as "none of them looks for confirmation")
     case 'confirmationShown': return 'confirmation confirmed confirm';
+    case 'duplicateRefused': return 'duplicate twice again refused';
     case 'rowChanged': return CLEAN(`${a.row} ${(a.toState ?? []).join(' ')}`);
     default: return '';
   }

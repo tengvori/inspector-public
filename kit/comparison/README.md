@@ -41,10 +41,14 @@ Both builds listen on 127.0.0.1 only, and the synthetic accounts are in the fixt
 |---|---|---|---|---|---|---|
 | Tengvori guided, read-only example plan (`score.mjs`) | v1 | 7 / 8 | 0 | 0 | 0 / 2 | double booking, confirmation, cancel |
 | | v2 | 2 / 3 | 0 | 0 | 5 / 7 | same; retest 7 / 8 |
-| Tengvori guided with templates and the synthetic write grant (`run-guided.mjs`) | v1 | 7 / 8 | 0 | 0 | 1 / 2 | double booking, cancel |
+| Tengvori guided with templates and the synthetic write grant (`run-guided.mjs`), run 2 (`2d5724f`) | v1 | 7 / 8 | 0 | 0 | 1 / 2 | double booking, cancel |
 | | v2 | 2 / 3 | 0 | **1 (critical)** | 5 / 7 | double booking, cancel; retest 7 / 8 |
+| The same, run 3 (stricter confirmation, wording-free duplicate check; real browser) | v1 | **8 / 8** | 0 | 0 | 1 / 2 | cancel |
+| | v2 | 2 / 3 | 0 | **0** | 6 / 7 | confirmation (undecided: a person decides), cancel; retest 8 / 8 |
 
-**What this shows:**
+**Run 3 (founder decision: stricter confirmation).** Version 2's "Status: Booked" is now a status label, not a confirmation: the check is undecided and asks a person, so the critical wrong pass is gone (it is not counted as a found defect either). Clause 2.2 now has a guided check that needs no refusal wording (`duplicate_prevention` without text = `duplicateRefused`): version 1's double booking is found and version 2's refusal is verified. **Still exposed:** the kit author wrote both the change and the fixture, so this shows the pipeline, not accuracy; fresh held-out scenarios are in the run 3 benchmark.
+
+**What run 2 showed (kept for the record):**
 1. Both booking-flow defects were missed. Double booking (clause 2.2) has no guided check: the duplicate template needs the refusal wording, and a buyer of version 1 cannot know it.
 2. The wording-free confirmation check accepted version 2's "Status: Booked" as a confirmation. The fixture treats the removed "Booking confirmed" message as a regression, so this counts as a **critical wrong pass** under this key.
 3. The oracle is **not tuned to this key**. Tightening it is a product decision, which must then be evaluated on a set its author has not seen.

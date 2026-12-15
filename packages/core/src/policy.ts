@@ -99,7 +99,7 @@ function checkAssertion(a: Assertion, where: string) {
     case 'textPresent': case 'textAbsent': if (!a.text || a.text.length > MAX_TEXT) throw new PolicyError(`${where}: bad text`); return;
     case 'textInRow': if (!a.text || !a.row || a.text.length > MAX_TEXT || a.row.length > MAX_TEXT) throw new PolicyError(`${where}: bad row check`); return;
     case 'urlPath': if (!/^\/\S{0,300}$/.test(a.equals)) throw new PolicyError(`${where}: bad path`); return;
-    case 'httpOk': case 'noConsoleErrors': case 'confirmationShown': return;
+    case 'httpOk': case 'noConsoleErrors': case 'confirmationShown': case 'duplicateRefused': return;
     case 'rowChanged': if (!a.row || a.row.length > MAX_TEXT || (a.toState && (!Array.isArray(a.toState) || a.toState.length > 8 || a.toState.some((w) => typeof w !== 'string' || !w || w.length > 40)))) throw new PolicyError(`${where}: bad row check`); return;
     default: throw new PolicyError(`${where}: unknown assertion ${(a as { kind: string }).kind}`);
   }

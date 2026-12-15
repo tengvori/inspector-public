@@ -10,6 +10,7 @@ import { orchestrateOnce } from './agentjob.js';
 import { aiRuntime, anthropic } from './aiops.js';
 import { Vault } from './vault.js';
 import { pumpDocuments } from './documents.js';
+import { sweepEvidenceParts } from './capture.js';
 import { purgeExpired } from './handover.js';
 import { purgeRetention } from './retention.js';
 import { ledgerMirrorAlert, recoveryHandler, startupGate } from './recovery.js';
@@ -59,6 +60,8 @@ if (gate.state === 'restricted') {
 function start() {
   // expired or revoked test-account secrets are deleted every minute
   setInterval(() => { try { purgeExpired(db); } catch (e) { console.error(new Date().toISOString(), 'purge', e); } }, 60_000).unref();
+  // interrupted evidence writes from before a crash: temporary files removed, their inspections' evidence bytes recounted
+  try { const s = sweepEvidenceParts(db, dataDir); if (s.removed) console.log(new Date().toISOString(), 'evidence clean-up', JSON.stringify(s)); } catch (e) { console.error(new Date().toISOString(), 'evidence clean-up', e); }
   // plan retention runs hourly
   const retain = () => { try { const r = purgeRetention(db, { dataDir, ...(spoolDir ? { spoolDir } : {}) }); if (r.evidence || r.documents || r.spool) console.log(new Date().toISOString(), 'retention', JSON.stringify(r)); } catch (e) { console.error(new Date().toISOString(), 'retention', e); } };
   retain(); setInterval(retain, 3600_000).unref();

@@ -6,7 +6,7 @@
 // sign-in step or a CAPTCHA is reported for a person to handle; it is never bypassed. Secrets are masked in screenshots
 // and removed from every recorded string.
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { chromium, type APIResponse, type BrowserContext, type Locator as PwLocator, type Page, type Route } from 'playwright';
@@ -40,6 +40,8 @@ export interface JobInput {
   proxy?: ProxyConfig;
   /** value of the approved state-reset hook's header for this job only (never in the plan) */
   stateToken?: string;
+  /** bounded capture (C24, run 3): asked before each screenshot is written, with its size; false = not kept (allowance full) */
+  admitEvidence?: (bytes: number) => boolean;
 }
 
 /** Visible controls and headings with their accessible names (runs in the page). Tiny or hidden text is skipped. */
@@ -105,9 +107,12 @@ const ANSWERS = (sel: string): { regions: { via: string; text: string }[]; block
   }
   return { regions, blocks: [...blocks], heading: clean((document.querySelector('h1') as HTMLElement | null)?.innerText ?? document.title), url: location.href };
 };
-/** Text of every row, list item or card that mentions `row` (the same elements a textInRow check reads), in order. */
+/** Text of every row, list item or card that mentions `row` (the same elements a textInRow check reads), in order,
+ *  without the words of its buttons and fields: "Confirm Visit Alpha" on a button is not the row's state (run 3
+ *  benchmark: the action's own label made the promised state "Confirmed" look present before the action). */
 const ROW_TEXT = (row: string): string => [...document.querySelectorAll('tr, li, [role=row], [role=listitem], article, dd, p')]
-  .map((e) => (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim()).filter((t) => t.includes(row)).slice(0, 20).join(' | ');
+  .map((e) => { const c = e.cloneNode(true) as HTMLElement; c.querySelectorAll('button, input, select, textarea, [role=button]').forEach((x) => x.remove()); return (c.textContent ?? '').replace(/\s+/g, ' ').trim(); })
+  .filter((t) => t.includes(row)).slice(0, 20).join(' | ');
 type Answer = { via: string; text: string };
 /** A word's stem (first 4–5 letters) appears in the text: "taken" in "Taken", "booked" in "Booked by you". */
 const stemIn = (text: string, word: string) => { const w = word.toLowerCase().normalize('NFKC'); const stem = w.slice(0, Math.min(w.length, /[а-яөүё]/.test(w) ? 4 : 5)); return stem.length >= 3 && text.toLowerCase().normalize('NFKC').includes(stem); };
@@ -115,18 +120,32 @@ const stemIn = (text: string, word: string) => { const w = word.toLowerCase().no
 const recordTokens = (s: string): string[] => [...(s.match(/\b\d{1,2}:\d{2}\b|\b\d+\b/g) ?? [])];
 const confirmsAction = (t: string) => { const l = t.toLowerCase(); return CONFIRMATION_WORDING.some((w) => l.includes(w)) && !NOT_CONFIRMATION.some((w) => l.includes(w)); };
 const refuses = (t: string) => { const l = t.toLowerCase(); return NOT_CONFIRMATION.some((w) => l.includes(w)); };
-/** The application's answer to one action: message regions (seen now or while it ran) that were not there before, new
- *  confirming text outside rows and lists, or a new page whose heading confirms. A refusal or an error is no answer. */
-function answersOf(pre: ReturnType<typeof ANSWERS>, post: ReturnType<typeof ANSWERS>, live: Answer[], acted = ''): Answer[] {
-  const before = new Set(pre.regions.map((r) => r.text));
-  // an alert is how applications raise problems: it answers only in confirming words; other regions unless they refuse
-  const out: Answer[] = [...post.regions, ...live].filter((r) => !before.has(r.text) && !refuses(r.text) && (!/^alert/.test(r.via) || confirmsAction(r.text)));
-  for (const b of post.blocks) if (!pre.blocks.includes(b) && confirmsAction(b)) out.push({ via: 'new text on the page', text: b });
-  if (post.url !== pre.url && post.heading !== pre.heading && confirmsAction(post.heading)) out.push({ via: 'heading of the page reached', text: post.heading });
-  // the answer must not be about another record: "Booked 11:00" after pressing "Book 10:00" confirms something else
+/** A short "label: value" display ("Status: Booked", "Төлөв: Захиалсан"): the state of a record, not a message about an action. */
+const statusLabel = (t: string) => /^[^\s:：]{1,24}(?:\s[^\s:：]{1,24}){0,2}\s*[:：]\s*\S{1,24}(?:\s\S{1,24}){0,2}$/u.test(t.trim());
+/** Everything new the page said after one action (message regions seen now or while it ran, text outside rows and lists,
+ *  the heading of a new page), about the acted record ("Booked 11:00" after pressing "Book 10:00" is about another one). */
+function newTexts(pre: ReturnType<typeof ANSWERS>, post: ReturnType<typeof ANSWERS>, live: Answer[], acted = ''): Answer[] {
+  const before = new Set([...pre.regions.map((r) => r.text), ...pre.blocks]);
+  const out: Answer[] = [...post.regions, ...live].filter((r) => !before.has(r.text));
+  for (const b of post.blocks) if (!before.has(b)) out.push({ via: 'new text on the page', text: b });
+  if (post.url !== pre.url && post.heading !== pre.heading) out.push({ via: 'heading of the page reached', text: post.heading });
+  // times are compared with times and other numbers with numbers: "Request #57" is not about another time than 09:00
   const mine = recordTokens(acted);
-  const aboutThis = (t: string) => { const theirs = recordTokens(t); return !mine.length || !theirs.length || theirs.some((x) => mine.includes(x)); };
+  const kinds = (ts: string[]) => [ts.filter((x) => x.includes(':')), ts.filter((x) => !x.includes(':'))];
+  const aboutThis = (t: string) => { const theirs = kinds(recordTokens(t)), ours = kinds(mine); return theirs.every((th, k) => !ours[k]!.length || !th.length || th.some((x) => ours[k]!.includes(x))); };
   return out.filter((a, i) => out.findIndex((x) => x.text === a.text) === i && aboutThis(a.text));
+}
+/** The application's confirmation of one action (run 3, founder decision: stricter): something new after the action,
+ *  about the acted record, in words that say the action went through, and not a status label. `other` is what appeared
+ *  but is not a confirmation (a label, a neutral message): it makes the check undecided, never a pass. Refusals and
+ *  errors are neither. */
+function answersOf(pre: ReturnType<typeof ANSWERS>, post: ReturnType<typeof ANSWERS>, live: Answer[], acted = ''): Answer[] & { other: Answer[] } {
+  const all = newTexts(pre, post, live, acted).filter((a) => !refuses(a.text));
+  const yes = all.filter((a) => confirmsAction(a.text) && !statusLabel(a.text));
+  // new text outside message regions is ordinary page content ("Opening hours: 9 to 5") unless it uses confirming words
+  // (a plain "Status: Booked"); message regions and headings are always offered as answers
+  const other = all.filter((a) => !yes.includes(a) && (a.via !== 'new text on the page' || confirmsAction(a.text)));
+  return Object.assign(yes, { other });
 }
 
 /** Errors that come from the egress broker or the proxy path, not from the inspected site. */
@@ -299,8 +318,13 @@ export async function runJob(input: JobInput): Promise<Observations> {
     const id = `E${evidence.length + 1}`;
     const file = `${id}-${label.replace(/[^a-z0-9]+/gi, '-').slice(0, 40)}.png`;
     const buf = await page.screenshot({ fullPage: false, mask: [page.locator(maskAllInputs ? 'input, textarea' : 'input[type=password]')], maskColor: '#17171B' });
-    writeFileSync(join(evidenceDir, file), buf);
-    evidence.push({ id, kind: 'screenshot', file, sha256: createHash('sha256').update(buf).digest('hex'), url: page.url(), at: new Date().toISOString() });
+    const item: EvidenceObject = { id, kind: 'screenshot', file, sha256: createHash('sha256').update(buf).digest('hex'), url: page.url(), at: new Date().toISOString() };
+    if (input.admitEvidence && !input.admitEvidence(buf.length)) { evidence.push({ ...item, gap: 'omitted' }); return id; }
+    // all or nothing (run 3): a crash or a full disk never leaves a partial image under the evidence name
+    const tmp = join(evidenceDir, `.${file}.${process.pid}.part`);
+    try { writeFileSync(tmp, buf); renameSync(tmp, join(evidenceDir, file)); }
+    catch { try { rmSync(tmp, { force: true }); } catch { /* gone */ } evidence.push({ ...item, gap: 'write_failed' }); return id; }
+    evidence.push(item);
     return id;
   };
 
@@ -609,7 +633,7 @@ export async function runJob(input: JobInput): Promise<Observations> {
     const stateBefore = watchState ? await stateDigest() : null; const effectsBefore = sideEffects.length;
     const ctx = await newContext(c.role ? roleState.get(c.role) : undefined);
     // wording-free checks: the application's answer to each action, and the acted record's row before the first action
-    const wantsAnswer = c.assertions.some((a) => a.kind === 'confirmationShown'), wantsRows = c.assertions.some((a) => a.kind === 'rowChanged');
+    const wantsAnswer = c.assertions.some((a) => a.kind === 'confirmationShown' || a.kind === 'duplicateRefused'), wantsRows = c.assertions.some((a) => a.kind === 'rowChanged');
     if (wantsAnswer) await ctx.addInitScript(LIVE_WATCH);
     const page = await ctx.newPage();
     const accepted: { method: string; path: string; status: number }[] = []; const rejected: typeof accepted = [];
@@ -655,8 +679,24 @@ export async function runJob(input: JobInput): Promise<Observations> {
             // what the application says while refusing the action (a validation message) is never its confirmation
             if (!ok.length && no.length) { observed = null; detail = `the application refused the action (${no[0]!.method} ${no[0]!.path} answered HTTP ${no[0]!.status}), so there was nothing to confirm`; }
             else if (answers.length) { observed = true; detail = `the application answered: "${answers[0]!.text}" (${answers[0]!.via})`; }
+            else if (ok.length && answers.other.length) { observed = null; detail = `the action was accepted (${ok[0]!.method} ${ok[0]!.path} answered HTTP ${ok[0]!.status}) and the page then showed "${answers.other[0]!.text}" (${answers.other[0]!.via}), which is a status label or does not say the action went through: not taken as a confirmation; a person should decide`; }
             else if (ok.length) { observed = false; detail = `the action was accepted (${ok[0]!.method} ${ok[0]!.path} answered HTTP ${ok[0]!.status}) but no confirmation appeared: no new status message, alert, dialog or confirming text`; }
             else { observed = null; detail = 'no data change was accepted, so it cannot be told whether the action went through; a missing confirmation shows nothing'; }
+            break;
+          }
+          case 'duplicateRefused': {
+            // the repeated action is the last button pressed; it must not go through (wording-free)
+            const pressed = acts.map((x, i) => (x.button ? i : -1)).filter((i) => i >= 0);
+            if (pressed.length < 2) { observed = null; detail = 'the case did not repeat the action'; break; }
+            const k = pressed.at(-1)!; const act = acts[k]!; const ok = acceptedIn(k), no = rejectedIn(k);
+            const later = k === acts.length - 1 && page.url() === act.post.url ? await readLive() : [];
+            const said = newTexts(act.pre, act.post, [...act.live, ...later], act.label);
+            const refusal = said.find((x) => refuses(x.text)); const confirmed = answersOf(act.pre, act.post, [...act.live, ...later], act.label);
+            if (no.length && !ok.length) { observed = true; detail = `the repeated action was refused (${no[0]!.method} ${no[0]!.path} answered HTTP ${no[0]!.status})${refusal ? `: "${refusal.text}"` : ''}`; }
+            else if (refusal) { observed = true; detail = `the application refused the repeated action: "${refusal.text}" (${refusal.via})`; }
+            else if (ok.length && confirmed.length) { observed = false; detail = `the repeated action was accepted (${ok[0]!.method} ${ok[0]!.path} answered HTTP ${ok[0]!.status}) and confirmed again: "${confirmed[0]!.text}"`; }
+            else if (ok.length) { observed = null; detail = `the repeated action was accepted (${ok[0]!.method} ${ok[0]!.path} answered HTTP ${ok[0]!.status}) with no refusal and no confirmation; whether a duplicate exists needs a record check`; }
+            else { observed = null; detail = 'the repeated action sent no data change, so it cannot be told whether a duplicate is refused'; }
             break;
           }
           case 'rowChanged': {

@@ -13,7 +13,7 @@ import { runJob } from '@tengvori/worker';
 import { type Db, event, finishJob, heartbeat, leaseJob } from './db.js';
 import type { Mailer } from './mail.js';
 import { chargeStillValid } from './billing.js';
-import { admitWrittenEvidence } from './capture.js';
+import { reserveEvidence } from './capture.js';
 import { directPhases, runAgentJob } from './agentjob.js';
 
 export interface WorkerConfig { dataDir: string; baseUrl: string; mailer?: Mailer; targetPolicy?: 'approved' | 'open'; vault?: Vault; github?: GitHubApp; ai?: AiRuntime | null }
@@ -45,9 +45,11 @@ export async function workOnce(db: Db, cfg: WorkerConfig, workerId: string): Pro
   const stopRequested = () => !!(db.prepare('SELECT cancel_requested FROM jobs WHERE id = ?').get(j.id) as { cancel_requested: number }).cancel_requested
     || !!(db.prepare('SELECT revoked_at FROM scope_grants WHERE id = ? AND version = ?').get(grant.id, grant.version) as { revoked_at: string | null }).revoked_at;
   try {
-    const obs = await runJob({ jobId: j.id, grant, plan, startUrl: j.url, evidenceDir: join(cfg.dataDir, 'evidence', j.id), shouldStop: stopRequested, credentials: plan.access?.length ? jobCredentials(db, cfg, j.pid, plan.access.map((a) => a.role)) : [], ...(plan.api?.checks.some((ch) => ch.needsCredential) ? { apiAuth: jobApiAuth(db, cfg, j.pid) ?? undefined } : {}), ...(plan.source ? { ...(await jobSourceAccess(db, githubApp(db, cfg), j.pid).then((a) => (a ? { sourceAccess: a } : {}), (e) => ({ sourceUnavailable: String((e as Error).message).slice(0, 160) }))) } : {}) });
+    const obs = await runJob({ jobId: j.id, grant, plan, startUrl: j.url, evidenceDir: join(cfg.dataDir, 'evidence', j.id), shouldStop: stopRequested, admitEvidence: (n) => reserveEvidence(db, j.id, n), credentials: plan.access?.length ? jobCredentials(db, cfg, j.pid, plan.access.map((a) => a.role)) : [], ...(plan.api?.checks.some((ch) => ch.needsCredential) ? { apiAuth: jobApiAuth(db, cfg, j.pid) ?? undefined } : {}), ...(plan.source ? { ...(await jobSourceAccess(db, githubApp(db, cfg), j.pid).then((a) => (a ? { sourceAccess: a } : {}), (e) => ({ sourceUnavailable: String((e as Error).message).slice(0, 160) }))) } : {}) });
     event(db, j.id, 'progress', `visited ${obs.pages.length} page(s), ${obs.evidence.length} screenshot(s)`);
-    admitWrittenEvidence(db, cfg.dataDir, j.id, obs.evidence.map((e) => e.file));   // bounded capture (C24), in capture order
+    // bounded capture (C24): each screenshot reserved its bytes before it was written (run 3: before the disk is used)
+    const notKept = obs.evidence.filter((e) => e.gap === 'omitted').length;
+    if (notKept) event(db, j.id, 'evidence', `${notKept} screenshot(s) not kept: the plan's evidence storage for this inspection is full`);
     completeJob(db, cfg, j.id, workerId, obs);
   } catch (e) {
     console.error(new Date().toISOString(), 'job', j.id, e);

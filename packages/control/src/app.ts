@@ -30,6 +30,7 @@ import { RETENTION_ROUTES, revoke } from './retention.js';
 import { AIPLAN_ROUTES, SAFE_SYNTHETIC, aiPlanCard, approvedCases } from './aiplan.js';
 import type { PolarApi } from './billing.js';
 import { EVIDENCE_ROUTES } from './evidence.js';
+import { FINDING_ROUTES } from './findings.js';
 import { MONITORING_ROUTES } from './monitoring.js';
 import { WORKSPACE_ROUTES } from './workspace.js';
 import { BILLING_UI_ROUTES } from './billingui.js';
@@ -378,15 +379,20 @@ ${can ? '' : `<p class="notice">${!c.user!.verified ? c.l('Confirm your email ad
   { method: 'GET', path: /^\/p\/([\w-]{16})\/i\/([\w-]{16})\/report$/, need: 'user', handler: (c) => {
     const p = projectOf(c, c.params[0]!); const j = jobOf(c, p, c.params[1]!);
     if (!j.report_json) throw new HttpError(404, 'The report is not ready.');
-    const ev = j.evidence_json ? JSON.parse(j.evidence_json) as { id: string; file: string; omitted?: boolean }[] : [];
+    const ev = j.evidence_json ? JSON.parse(j.evidence_json) as { id: string; file: string; omitted?: boolean; gap?: string }[] : [];
     const lang = reportLang(c);
+    // phase 4.7 (run 3): responses and decisions, the side-by-side retest and the share-safe export, from the report
+    const links = `<p class="links"><a href="/p/${p.id}/i/${j.id}/findings">${lang === 'mn' ? 'Олдвор, хариу, шийдвэр' : 'Findings, responses and decisions'}</a> · <a href="/p/${p.id}/i/${j.id}/compare">${lang === 'mn' ? 'Өмнөх шалгалттай харьцуулах' : 'Compare with the earlier run'}</a> · <a href="/p/${p.id}/i/${j.id}/export.json">${lang === 'mn' ? 'Хуваалцахад аюулгүй экспорт' : 'Share-safe export'}</a></p>`;
     const out = renderReportHtml(withCorrections(c.db, j.id, JSON.parse(j.report_json) as ReportModel), (id) => { const i = ev.findIndex((x) => x.id === id); return i >= 0 ? `/p/${p.id}/i/${j.id}/ev/${i + 1}` : null; }, { cssHref: `/static/report.css?v=${REPORT_V}`, lang });
     // screenshots not kept at capture because the inspection's evidence allowance was full (phase 2.7, C24): said at the top
     const omitted = ev.filter((x) => x.omitted).length;
-    const capNote = omitted ? (lang === 'mn' ? `${omitted} дэлгэцийн зургийг хадгалаагүй: энэ шалгалтын багцын нотолгоо хадгалах багтаамж дүүрсэн. Шалгалт, дүгнэлт бүрэн; эдгээр зургийн холбоос «хадгалаагүй» гэж харагдана.` : `${omitted} screenshot(s) were not kept: this inspection reached its plan's evidence storage allowance. The checks and verdicts are complete; links to those screenshots say they were not kept.`) : '';
-    const top = (note: string) => out.replace('<body><div class="w">', `<body><div class="w"><p class="expired" role="note">${h(note)}</p>${capNote ? `<p class="expired" role="note">${h(capNote)}</p>` : ''}`);
+    // run 3 (P0): screenshots that could not be stored, or of which only an earlier upload is kept, are said too
+    const broken = ev.filter((x) => x.gap === 'write_failed' || x.gap === 'missing' || x.gap === 'previous').length;
+    const capNote = [omitted ? (lang === 'mn' ? `${omitted} дэлгэцийн зургийг хадгалаагүй: энэ шалгалтын багцын нотолгоо хадгалах багтаамж дүүрсэн. Шалгалт, дүгнэлт бүрэн; эдгээр зургийн холбоос «хадгалаагүй» гэж харагдана.` : `${omitted} screenshot(s) were not kept: this inspection reached its plan's evidence storage allowance. The checks and verdicts are complete; links to those screenshots say they were not kept.`) : '',
+      broken ? (lang === 'mn' ? `${broken} дэлгэцийн зургийг бүрэн хадгалж чадаагүй (манай талын хадгалалтын алдаа): холбоос нь юу болсныг хэлнэ. Шалгалт, дүгнэлт бүрэн.` : `${broken} screenshot(s) could not be stored as taken (a storage error on our side); their links say what happened. The checks and verdicts are complete.`) : ''].filter(Boolean).join(' ');
+    const top = (note: string) => out.replace('<body><div class="w">', `<body><div class="w">${links}<p class="expired" role="note">${h(note)}</p>${capNote ? `<p class="expired" role="note">${h(capNote)}</p>` : ''}`);
     // after its retention period the evidence is gone but the report stays: say so at the top, with the date (phase 2.6)
-    if (!j.evidence_purged_at) return html(capNote ? out.replace('<body><div class="w">', `<body><div class="w"><p class="expired" role="note">${h(capNote)}</p>`) : out);
+    if (!j.evidence_purged_at) return html(out.replace('<body><div class="w">', `<body><div class="w">${links}${capNote ? `<p class="expired" role="note">${h(capNote)}</p>` : ''}`));
     const d = j.evidence_purged_at.slice(0, 10);
     const note = lang === 'mn' ? `Энэ шалгалтын нотолгоог (дэлгэцийн зураг, бүртгэл) хадгалах хугацаа дууссаны дараа ${d}-нд устгасан. Тайлан, дүгнэлт, алдааны жагсаалт хэвээр.` : `The evidence of this inspection (screenshots and logs) was removed on ${d}, at the end of its retention period. The report, its verdicts and findings remain.`;
     return html(top(note));
@@ -448,6 +454,7 @@ ${can ? '' : `<p class="notice">${!c.user!.verified ? c.l('Confirm your email ad
   ...RETENTION_ROUTES,
   ...AIPLAN_ROUTES,
   ...EVIDENCE_ROUTES,
+  ...FINDING_ROUTES,
   ...BILLING_UI_ROUTES,
   ...BILLING_ROUTES,
   ...ADMIN_ROUTES,

@@ -63,7 +63,11 @@ export async function handleInternal(db: Db, cfg: InternalConfig, req: IncomingM
     const buf = await readBody(req, 6 * 1024 * 1024);
     if (buf.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new HttpError(400, 'not a PNG');
     // bounded capture (C24): stored only within the inspection's evidence allowance; 413 = not kept, the run continues
-    if (!storeEvidence(db, cfg.dataDir, job, file, buf)) return json(413, { kept: false, reason: 'evidence allowance full' });
+    let kept: boolean;
+    try { kept = storeEvidence(db, cfg.dataDir, job, file, buf); }
+    // run 3 (P0): the write failed (disk full, I/O); any earlier version of this file is kept and the run goes on
+    catch (e) { console.error(new Date().toISOString(), 'evidence write', job, file, (e as Error).message); return json(507, { kept: false, reason: 'evidence could not be written' }); }
+    if (!kept) return json(413, { kept: false, reason: 'evidence allowance full' });
     return json(200, { sha256: createHash('sha256').update(buf).digest('hex') });
   }
   const body = JSON.parse((await readBody(req, 8 * 1024 * 1024)).toString('utf8') || '{}') as Record<string, unknown>;
@@ -133,7 +137,8 @@ const owns = (db: Db, job: string, worker: string, req: IncomingMessage) => {
 
 /** Verify observations and store the report (shared by the in-process and the remote worker). */
 export function completeJob(db: Db, cfg: { baseUrl: string; dataDir?: string; mailer?: Mailer; ai?: AiRuntime | null }, jobId: string, worker: string, obs: Observations) {
-  const evidence = cfg.dataDir ? evidenceRecord(db, cfg.dataDir, jobId, obs.evidence.map((e) => ({ id: e.id, file: e.file, sha256: e.sha256 }))) : obs.evidence.map((e) => ({ id: e.id, file: e.file, sha256: e.sha256 }));
+  const items = obs.evidence.map((e) => ({ id: e.id, file: e.file, sha256: e.sha256, ...(e.gap ? { gap: e.gap } : {}) }));
+  const evidence = cfg.dataDir ? evidenceRecord(db, cfg.dataDir, jobId, items, jobId) : items;
   const j = db.prepare(`SELECT j.id, j.retest_of, j.created_by, p.id AS pid, p.name, g.grant_json, pl.plan_json, j.plan_id FROM jobs j JOIN projects p ON p.id = j.project_id JOIN scope_grants g ON g.id = j.grant_id AND g.version = j.grant_version JOIN plans pl ON pl.id = j.plan_id WHERE j.id = ?`).get(jobId) as
     { id: string; retest_of: string | null; created_by: string | null; pid: string; name: string; grant_json: string; plan_json: string; plan_id: string };
   const plan = JSON.parse(j.plan_json) as InspectionPlan; const grant = JSON.parse(j.grant_json) as ScopeGrant;

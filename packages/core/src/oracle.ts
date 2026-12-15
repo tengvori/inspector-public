@@ -6,6 +6,7 @@
 // minor unit with half-up rounding. Dates are calendar days in the plan's time zone; "N days after D" adds N calendar
 // days to D and ignores the time of day.
 import type { OracleExpr, OracleSpec } from './types.js';
+import { currencyOf, CURRENCY_TOKENS, isCalendarDate } from './values.js';
 
 export interface OracleContext {
   /** the requirement statement: every { req } literal must occur in it */
@@ -40,10 +41,15 @@ export function parseQuantity(raw: string): { v: bigint; currency: string | null
   const [i, f = ''] = t.split('.');
   if (f.length > 4) throw new OracleError(`"${s}" has more than four decimals`);
   const v = BigInt(i!) * SCALE + BigInt((f + '0000').slice(0, 4));
-  const currency = /\$|usd/i.test(s) ? 'USD' : /₮|mnt|төгрөг/i.test(s) ? 'MNT' : /€|eur/i.test(s) ? 'EUR' : null;
+  // run 3 (P1): every supported currency keeps its identity; two different ones, or an ambiguous sign (¥), are refused
+  const found = [...new Set([...s.matchAll(new RegExp(`(?<![\\p{L}])(${CURRENCY_TOKENS})(?![\\p{L}])`, 'giu'))].map((m) => currencyOf(m[1]!)).filter((c) => !!c))];
+  if (found.some((c) => c!.ambiguous)) throw new OracleError(`"${s}": ${found.find((c) => c!.ambiguous)!.ambiguous}; write the currency code`);
+  const codes = [...new Set(found.map((c) => c!.code))]; if (codes.length > 1) throw new OracleError(`"${s}" names more than one currency (${codes.join(', ')})`);
+  const currency = codes[0] ?? null;
   return { v: /^-/.test(s) ? -v : v, currency };
 }
-const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z'));
+// run 3 (P1): a calendar date, never rolled over (Date.parse took 2026-02-30 as 2026-03-02)
+const isDate = (s: string) => isCalendarDate(s);
 
 function evalExpr(e: OracleExpr, ctx: OracleContext): Q {
   if (!e || typeof e !== 'object') throw new OracleError('unknown oracle expression');

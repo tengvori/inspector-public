@@ -4,6 +4,7 @@
 // from an observed response. Evaluation is deterministic and decimal-safe; the business verdict is reported separately
 // from the technical (status/schema) verdict, and a business failure must reproduce on a second request.
 import type { ApiExpectation, ApiObservation, Finding, Requirement, RequirementResult } from './types.js';
+import { isCalendarDate } from './values.js';
 
 export const EXPECT_OPS = ['equals', 'not_equals', 'number_equals', 'between', 'contains', 'not_contains', 'present', 'absent', 'count', 'every_equals', 'date_equals'] as const;
 export type ExpectOp = (typeof EXPECT_OPS)[number];
@@ -58,6 +59,8 @@ const cmpDec = (a: string, b: string): number => {
 };
 const dateIn = (v: unknown, tz?: string): string | null => {
   if (typeof v !== 'string') return null;
+  // run 3 (P1): an impossible calendar date in a response is not a date (never rolled over to the next month)
+  const ymd = /^(\d{4}-\d{2}-\d{2})(?:$|T)/.exec(v); if (ymd && !isCalendarDate(ymd[1]!)) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
   const t = Date.parse(v); if (Number.isNaN(t)) return null;
   try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t)); } catch { return null; }
