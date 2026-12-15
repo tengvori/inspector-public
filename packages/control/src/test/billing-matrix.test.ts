@@ -46,7 +46,8 @@ test('included retests are free up to the allowance; the next one needs a new cr
   const a = start(db); run(db, a, 'completed', 5);
   for (let i = 0; i < 2; i++) { const r = start(db, {}, a); assert.equal(job(db, r).entitlement_id, e); run(db, r, i ? 'failed' : 'completed', i ? null : 4); }
   assert.equal(used(db, e), 1, 'two retests (one failed) used nothing and restored nothing');
-  assert.throws(() => start(db, {}, a), /402|Delivery Inspection|credit/, 'the third retest is beyond the allowance and no credit is left');
+  assert.throws(() => start(db, {}, a), /2 included retests of this inspection are used/, 'the third retest is beyond the allowance and no credit is left');
+  assert.throws(() => start(db, { useInspection: true }, a), /inspection credit or a plan/, 'run as a new inspection: no credit left');
   record('included retests (2 for Delivery), one of them failing', 'delivery', 'free; a failed retest restores nothing; the 3rd needs a new credit (refused with 402 when none)', used(db, e));
 });
 

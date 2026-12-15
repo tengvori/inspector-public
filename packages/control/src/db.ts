@@ -267,6 +267,14 @@ export const MIGRATIONS: readonly string[] = [
      created_at TEXT NOT NULL, sent_at TEXT, UNIQUE (doc, version));
    CREATE TABLE policy_notice_deliveries (notice_id TEXT NOT NULL REFERENCES policy_notices(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
      lang TEXT NOT NULL, result TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (notice_id, user_id));`,
+  // 31 (phase 2.7): what each run used (charge_kind: base = one inspection of a credit or of the month, retest = one
+  // included retest, recovery = free re-run after a stop on our side; NULL = free check), and evidence captured at
+  // upload time against the plan's storage allowance (bytes reserved; screenshots not kept because the allowance was full).
+  // Earlier charged rows: a run without retest_of used an inspection, one with it a retest.
+  `ALTER TABLE jobs ADD COLUMN charge_kind TEXT;
+   UPDATE jobs SET charge_kind = CASE WHEN retest_of IS NULL THEN 'base' ELSE 'retest' END WHERE entitlement_id IS NOT NULL AND parent_job_id IS NULL;
+   ALTER TABLE jobs ADD COLUMN evidence_bytes INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE jobs ADD COLUMN evidence_omitted INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openDb(path: string): Db {

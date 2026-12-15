@@ -66,6 +66,7 @@ const OUTCOMES = (p: Plan): { i: Icon; tx: Tx }[] => {
       { i: 'question', tx: L('An email when something breaks — and when it recovers', 'Ямар нэг зүйл эвдрэхэд — мөн сэргэхэд имэйл') },
       { i: 'lock', tx: L(`Signed-in pages for up to ${l.roles} roles, API checks`, `${l.roles} хүртэлх эрхээр нэвтэрсэн хуудас, API шалгалт`) },
       { i: 'diff', tx: L('A history of every run to compare', 'Харьцуулах боломжтой ажиллагаа бүрийн түүх') },
+      { i: 'repeat', tx: L(`${l.retests} retests a month after fixes`, `Засварын дараа сард ${l.retests} дахин шалгалт`) },
     ];
   }
 };
@@ -80,7 +81,8 @@ const ROWS: { k: string; label: Tx; v: (p: Plan, lang: 'en' | 'mn') => string }[
   { k: 'docs', label: L('Contract documents', 'Гэрээний баримт'), v: (p) => (p.features.documentsAi ? String(p.limits.documents) : DASH) },
   { k: 'cpages', label: L('Pages read per document', 'Нэг баримтаас унших хуудас'), v: (p) => (p.features.documentsAi ? String(p.limits.contractPages) : DASH) },
   { k: 'source', label: L('Source review (files / MB)', 'Кодын хяналт (файл / MB)'), v: (p) => (p.features.source ? `${p.limits.sourceFiles} / ${p.limits.repositoryMb}` : DASH) },
-  { k: 'retests', label: L('Retests included', 'Багтсан дахин шалгалт'), v: (p) => n(p.limits.retests) },
+  // per purchased inspection for one-time plans, per month for Monitoring (phase 2.7: that is how the backend counts them)
+  { k: 'retests', label: L('Retests included', 'Багтсан дахин шалгалт'), v: (p, l) => (p.limits.retests ? `${p.limits.retests} / ${p.kind === 'subscription' ? (l === 'mn' ? 'сар' : 'month') : (l === 'mn' ? 'шалгалт' : 'inspection')}` : DASH) },
   { k: 'sched', label: L('Scheduled runs a month', 'Сарын төлөвлөсөн ажиллагаа'), v: (p) => n(p.limits.scheduledPerMonth) },
   { k: 'evidence', label: L('Evidence kept', 'Нотолгоо хадгалах'), v: (p, l) => `${p.limits.evidenceDays} ${l === 'mn' ? 'хоног' : 'days'} · ${p.limits.evidenceMb} MB` },
   { k: 'ai', label: L('AI assistance', 'AI туслалцаа'), v: (_p, l) => (l === 'mn' ? 'Унтраалттай' : 'Switched off') },

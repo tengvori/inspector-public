@@ -12,3 +12,4 @@ The detailed history stays in the private repository. Main milestones:
 | 2026-12-13 | Google and GitHub sign-in; team invitations; two-step verification and account recovery |
 | 2026-12-12 | Inspection wizard with clarification; weekly monitoring with regression alerts; read-only GitHub App |
 | 2026-12-11 | Tengvori Inspector replaces the earlier Business DNA product |
+| 2026-12-15 | **Independent review fixes (phase 2.7):** retests are counted per purchased inspection or per Monitoring month, and a retest beyond them runs only as an explicit new inspection; evidence over a storage allowance is removed strictly oldest first; screenshots are bounded at capture with atomic byte reservations, and the report says which were not kept. Reproduction: `node scripts/repro-27.mjs`; tests: `packages/control/src/test/phase27-*.test.ts` |

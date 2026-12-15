@@ -45,14 +45,16 @@ export async function remoteOnce(cfg: RemoteConfig, onWatchdog: () => void = () 
   try {
     await call(cfg, 'event', { jobId: job.id, text: `checking ${new URL(job.url).origin} (up to ${job.grant.maxPages} pages)` }, tok);
     const obs = await runJob({ jobId: job.id, grant: job.grant, plan: job.plan, startUrl: job.url, evidenceDir: dir, shouldStop: () => stop, credentials: job.credentials ?? [], ...(cfg.broker ? { proxy: { server: cfg.broker, username: job.id, password: tok } } : {}), ...(job.apiAuth ? { apiAuth: job.apiAuth } : {}), ...(job.sourceUnavailable ? { sourceUnavailable: job.sourceUnavailable } : {}), ...(job.sourceAccess ? { sourceAccess: job.sourceAccess } : {}) });
-    let evidenceBytes = 0;
+    let evidenceBytes = 0, skipped = 0;
     for (const e of obs.evidence) {
       const buf = readFileSync(join(dir, e.file)); evidenceBytes += buf.length;
       const r = await fetch(`${cfg.control}/internal/worker/evidence?job=${job.id}&file=${encodeURIComponent(e.file)}`, { method: 'POST', headers: { authorization: `Bearer ${cfg.token}`, 'x-worker-id': cfg.workerId, 'x-job-token': tok, 'content-type': 'image/png' }, body: buf, signal: AbortSignal.timeout(30_000) });
+      // 413: the inspection's evidence allowance is full; the screenshot is not kept and the report says so (C24)
+      if (r.status === 413) { skipped++; continue; }
       if (!r.ok) throw new Error(`evidence upload: HTTP ${r.status}`);
     }
     const metrics = meter.finish({ evidenceBytes, pages: obs.pages.length, requests: obs.requestCount });
-    await call(cfg, 'event', { jobId: job.id, text: `visited ${obs.pages.length} page(s), ${obs.evidence.length} screenshot(s)` }, tok);
+    await call(cfg, 'event', { jobId: job.id, text: `visited ${obs.pages.length} page(s), ${obs.evidence.length} screenshot(s)${skipped ? `, ${skipped} not kept (evidence allowance full)` : ''}` }, tok);
     await call(cfg, 'finish', { jobId: job.id, observations: obs, metrics }, tok);
   } catch (e) {
     await fail('the inspection could not run: ' + String((e as Error).message).split('\n')[0]!.slice(0, 160));

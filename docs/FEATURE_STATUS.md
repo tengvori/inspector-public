@@ -36,5 +36,5 @@ From `packages/core/src/catalog.ts`; enforced in code and covered by tests.
 | Test-account roles | — | 3 | 5 | 3 |
 | API checks | — | 20 | 60 | 30 |
 | Contract documents / pages read per document | preview 1 / 20 | 1 / 20 | 3 / 80 | 1 / 20 |
-| Retests included | — | 2 | 3 | 8 |
+| Retests included | — | 2 per inspection | 3 per inspection | 8 per month |
 | Evidence kept | 30 days, 25 MB shared | 90 days, 200 MB | 180 days, 500 MB | 90 days, 1000 MB per subscription |

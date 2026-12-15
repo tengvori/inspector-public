@@ -77,7 +77,7 @@ test('stopping an inspection before it starts gives its credit back; the stop is
   const job = 'j'.repeat(16); const plan = db.prepare('SELECT id FROM plans LIMIT 1').get() as { id: string } | undefined;
   const g = db.prepare('SELECT id, version FROM scope_grants WHERE project_id = ?').get(pid) as { id: string; version: number };
   const planId = plan?.id ?? (() => { db.prepare("INSERT INTO plans (id, org_id, project_id, revision, plan_json, digest, approved_at) VALUES ('pl1', ?, ?, 1, '{}', 'd', ?)").run(orgId, pid, new Date().toISOString()); return 'pl1'; })();
-  db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, state, created_at, entitlement_id, product_id) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, 'delivery')`).run(job, orgId, pid, planId, g.id, g.version, new Date().toISOString(), ent);
+  db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, state, created_at, entitlement_id, product_id, charge_kind) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, 'delivery', 'base')`).run(job, orgId, pid, planId, g.id, g.version, new Date().toISOString(), ent);
   await c.get(`/p/${pid}/i/${job}`);
   assert.equal((await c.post(`/p/${pid}/i/${job}/stop`, {})).status, 303);
   assert.equal(jobOf(job).state, 'cancelled');
@@ -98,4 +98,26 @@ test('the AI-assisted option: hidden and refused while switched off; offered onc
   assert.match(on.body, /Run AI-assisted inspection/); assert.match(on.body, /never adds permissions, roles or requirements/);
   await c.get(`/lang?to=mn&next=%2F`); assert.match((await c.get(`/p/${pid}/run`)).body, /AI-тай шалгалт эхлүүлэх/, 'Mongolian too');
   setSetting(db, 'ai_enabled', '0', 'admin');
+});
+
+test('phase 2.7: the inspection page says how many included retests are used; beyond them it offers "as a new inspection" only when one is left', async () => {
+  const { c, pid, orgId } = await project('retests@example.test');
+  await c.get(`/p/${pid}/review`);
+  const a = (await c.post(`/p/${pid}/start`, {})).location!.match(/\/i\/([\w-]{16})/)![1]!;
+  assert.equal(await workOnce(db, { dataDir: dir, baseUrl: base }, 'w'), true);
+  // the finished run becomes a purchased Delivery inspection (charging itself is covered by phase27-retests)
+  const e = grantPilot(db, orgId, 'delivery', 'founder', { credits: 1 }); db.prepare('UPDATE entitlements SET credits_used = 1 WHERE id = ?').run(e);
+  db.prepare("UPDATE jobs SET entitlement_id = ?, product_id = 'delivery', charge_kind = 'base' WHERE id = ?").run(e, a);
+  const page = () => c.get(`/p/${pid}/i/${a}`).then((r) => r.body);
+  assert.match(await page(), /Included retests used for this inspection: 0 of 2\./);
+  const j = jobOf(a);
+  for (let i = 0; i < 2; i++) db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, retest_of, state, created_at, finished_at, entitlement_id, product_id, charge_kind, mode) VALUES (?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, 'delivery', 'retest', 'approved')`)
+    .run(`r${i}`.padEnd(16, 'x'), orgId, pid, j.plan_id as string, j.grant_id as string, j.grant_version as number, a, new Date().toISOString(), new Date().toISOString(), e);
+  const none = await page();
+  assert.match(none, /The 2 included retests for this inspection are used and no inspection is left/);
+  assert.doesNotMatch(none, /\/retest"/, 'no retest button when nothing is left to use');
+  grantPilot(db, orgId, 'delivery', 'founder', { credits: 1 });
+  const one = await page();
+  assert.match(one, /Running it again uses one of your 1 remaining inspection\(s\)\./);
+  assert.match(one, /Repeat these checks as a new inspection/); assert.match(one, /name="use" value="inspection"/);
 });

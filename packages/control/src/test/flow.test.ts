@@ -124,6 +124,25 @@ test('remote worker: works only through the internal API with its token; cannot 
   assert.equal((await c.get(img)).status, 404);
 });
 
+test('bounded capture (C24): with the allowance full, screenshots from the remote worker are not stored; the report and viewer say so', async () => {
+  const c = await signup('capture@example.test');
+  db.prepare("DELETE FROM login_failures WHERE key LIKE 'signup:%'").run();   // the tests share one address: keep the later signups within its limit
+  await c.get('/new'); const r = await c.post('/new', { url: fx.origin + '/', purpose: 'accept' }); const pid = r.location!.split('/')[2]!;
+  await c.get(`/p/${pid}/permission`); await c.post(`/p/${pid}/permission`, { owner: '1', scope: '1' });
+  await c.get(`/p/${pid}/review`); const st = await c.post(`/p/${pid}/start`, {}); const jid = st.location!.match(/\/i\/([\w-]{16})/)![1]!;
+  db.prepare('UPDATE jobs SET evidence_bytes = ? WHERE id = ?').run(25 * 1024 * 1024 - 1, jid);   // one byte left of the free 25 MB
+  assert.equal(await remoteOnce({ control: base, token: 'w'.repeat(43), workerId: 'remote-c' }), true);
+  const j = db.prepare('SELECT state, evidence_bytes b, evidence_omitted o, evidence_json FROM jobs WHERE id = ?').get(jid) as { state: string; b: number; o: number; evidence_json: string };
+  assert.equal(j.state, 'completed', 'the inspection completes: verdicts do not depend on stored images');
+  assert.equal(j.b, 25 * 1024 * 1024 - 1, 'nothing over the allowance was stored'); assert.ok(j.o > 0);
+  assert.ok((JSON.parse(j.evidence_json) as { omitted?: boolean }[]).every((e) => e.omitted));
+  const rep = (await c.get(`/p/${pid}/i/${jid}/report`)).body;
+  assert.ok(rep.includes(`${j.o} screenshot(s) were not kept: this inspection reached its plan`), 'the count and the reason, at the top of the report');
+  const viewer = rep.match(/href="(\/p\/[^"]+\/ev\/\d+)"/)![1]!;
+  const v = (await c.get(viewer)).body;
+  assert.match(v, /was not kept: the inspection had reached its plan’s evidence storage allowance/); assert.doesNotMatch(v, /<img id="vimg"/);
+});
+
 test('shared-host gate: unapproved websites wait for a platform admin; emergency stop; job-scoped worker tokens', async () => {
   const fx2 = await startFixture({ version: 2 });
   try {

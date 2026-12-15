@@ -66,18 +66,64 @@ export const paidFeatures = (plan: InspectionPlan) => !!(plan.access?.length || 
  *  free recovery run that does not use the included retests (phase 1.6 credit fairness). */
 export const platformStop = (stopReason: string | null | undefined) => { const k = classifyStop(stopReason ?? 'completed'); return OUR_SIDE.has(k) || k === 'timeout'; };
 
-/** The charge an included retest reuses: the inspection it repeats was charged, the charge was not withdrawn, and the
- *  product's retest allowance is not used up (a recovery after a stop on our side is always included). Null otherwise. */
-export function includedRetest(db: Db, retestOf: string | null): { productId: Product['id']; entitlementId: string } | null {
+/** What a run uses (phase 2.7, stored as jobs.charge_kind): one inspection of a credit or of the month ('base'), one
+ *  included retest ('retest'), a free re-run after a stop on Tengvori's side ('recovery'), or nothing (a free check). */
+export type ChargeKind = 'base' | 'retest' | 'recovery' | 'free';
+export interface Charge { productId: Product['id']; entitlementId: string | null; kind: ChargeKind }
+interface ChainJob { id: string; entitlement_id: string | null; product_id: Product['id'] | null; stop_reason: string | null; retest_of: string | null; charge_kind: string | null; state: string; created_at: string }
+const chainJob = (db: Db, id: string) => db.prepare('SELECT id, entitlement_id, product_id, stop_reason, retest_of, charge_kind, state, created_at FROM jobs WHERE id = ?').get(id) as ChainJob | undefined;
+/** The purchased inspection a retest belongs to: the nearest run up the retest chain that used an inspection (a retest of
+ *  a retest belongs to the same purchase; a retest the buyer chose to run as a new inspection starts its own chain). */
+export function chainRoot(db: Db, jobId: string): ChainJob | null {
+  let j = chainJob(db, jobId);
+  for (let i = 0; j && i < 50; i++) {
+    if (j.charge_kind === 'base' || !j.retest_of) return j;
+    const up = chainJob(db, j.retest_of); if (!up) return j; j = up;
+  }
+  return j ?? null;
+}
+const MONTH = 30 * 864e5;
+/** Start of the subscription month that contains `at`: the paid period's start; a pilot grant of several months is counted
+ *  in 30-day months from its start (a provider period is about a month and is renewed with a new start). */
+export function monthStart(e: Pick<EntRow, 'period_start' | 'period_end'>, at = Date.now()): string {
+  const s = e.period_start ? Date.parse(e.period_start) : at - MONTH;
+  const long = e.period_end ? Date.parse(e.period_end) - s > 35 * 864e5 : false;
+  return new Date(long ? s + Math.max(0, Math.floor((at - s) / MONTH)) * MONTH : s).toISOString();
+}
+/** Inspections of a subscription used this month; one that ended before any check ran does not count. */
+const baseUsed = (db: Db, e: EntRow, at = Date.now()) => (db.prepare(`SELECT COUNT(*) n FROM jobs WHERE entitlement_id = ? AND charge_kind = 'base' AND created_at >= ? AND NOT (state IN ('failed','cancelled') AND COALESCE(json_extract(report_json, '$.checksRun'), 0) = 0)`).get(e.id, monthStart(e, at)) as { n: number }).n;
+/** Included retests used: per purchased inspection for credits, per month for a subscription. */
+const retestsUsed = (db: Db, e: EntRow, rootId: string, at = Date.now()): number => e.kind === 'subscription'
+  ? (db.prepare(`SELECT COUNT(*) n FROM jobs WHERE entitlement_id = ? AND charge_kind = 'retest' AND created_at >= ?`).get(e.id, monthStart(e, at)) as { n: number }).n
+  : (db.prepare(`SELECT COUNT(*) n FROM jobs WHERE entitlement_id = ? AND charge_kind = 'retest' AND retest_of = ?`).get(e.id, rootId) as { n: number }).n;
+/** The retest allowance of the purchase behind `jobId`, for the inspection page: used, limit, whether it is counted per
+ *  month or per inspection, and how many inspections are left to run one as a new inspection. Null for a free check. */
+export function retestStatus(db: Db, jobId: string, at = Date.now()): { used: number; limit: number; scope: 'month' | 'inspection'; baseLeft: number } | null {
+  const root = chainRoot(db, jobId); if (!root?.entitlement_id || !root.product_id) return null;
+  const e = db.prepare('SELECT * FROM entitlements WHERE id = ?').get(root.entitlement_id) as EntRow | undefined; if (!e) return null;
+  const limit = product(root.product_id).limits.retests;
+  const baseLeft = e.kind === 'subscription'
+    ? (usable(effectiveStatus(e, at)) ? Math.max(0, product(e.product_id).limits.scheduledPerMonth - baseUsed(db, e, at)) : 0)
+    : (db.prepare(`SELECT * FROM entitlements WHERE org_id = ? AND kind = 'credit' AND status NOT IN ('revoked','expired')`).all(e.org_id) as unknown as EntRow[])
+      .filter((x) => effectiveStatus(x, at) === 'active').reduce((n, x) => n + x.credits_total - x.credits_used, 0);
+  return { used: Math.min(limit, retestsUsed(db, e, root.id, at)), limit, scope: e.kind === 'subscription' ? 'month' : 'inspection', baseLeft };
+}
+/** The charge an included retest reuses, or null (then a retest needs the buyer's choice to use an inspection):
+ *  - recovery: the run being repeated is the latest of its chain and stopped on Tengvori's side (or on its own time
+ *    budget): re-run free, once per such stop;
+ *  - retest: the purchase was not withdrawn, a subscription is still in its paid period, and the retests of this
+ *    inspection (credit) or of this month (subscription) are not used up. */
+export function includedRetest(db: Db, retestOf: string | null, at = Date.now()): Charge | null {
   if (!retestOf) return null;
-  const root = db.prepare('SELECT entitlement_id, product_id, stop_reason FROM jobs WHERE id = ?').get(retestOf) as { entitlement_id: string | null; product_id: Product['id'] | null; stop_reason: string | null } | undefined;
-  if (!root?.entitlement_id || !root.product_id) return null;
-  const e = db.prepare('SELECT status FROM entitlements WHERE id = ?').get(root.entitlement_id) as { status: string } | undefined;
-  if (e?.status === 'revoked') return null;
-  const inc = { productId: root.product_id, entitlementId: root.entitlement_id };
-  if (platformStop(root.stop_reason)) return inc;
-  const rows = db.prepare('SELECT p.stop_reason FROM jobs r JOIN jobs p ON p.id = r.retest_of WHERE r.retest_of IS NOT NULL AND r.entitlement_id = ? AND r.project_id = (SELECT project_id FROM jobs WHERE id = ?)').all(root.entitlement_id, retestOf) as { stop_reason: string | null }[];
-  return rows.filter((x) => !platformStop(x.stop_reason)).length < product(root.product_id).limits.retests ? inc : null;
+  const of = chainJob(db, retestOf); const root = chainRoot(db, retestOf);
+  if (!of || !root?.entitlement_id || !root.product_id) return null;
+  const e = db.prepare('SELECT * FROM entitlements WHERE id = ?').get(root.entitlement_id) as EntRow | undefined;
+  if (!e || e.status === 'revoked') return null;
+  if (e.kind === 'subscription' && !usable(effectiveStatus(e, at))) return null;
+  const charge = (kind: ChargeKind): Charge => ({ productId: root.product_id!, entitlementId: root.entitlement_id, kind });
+  const later = db.prepare(`SELECT 1 FROM jobs WHERE parent_job_id IS NULL AND (id = ? OR retest_of = ?) AND created_at > ?`).get(root.id, root.id, of.created_at);
+  if (['failed', 'partial', 'cancelled'].includes(of.state) && platformStop(of.stop_reason) && !later) return charge('recovery');
+  return retestsUsed(db, e, root.id, at) < product(root.product_id).limits.retests ? charge('retest') : null;
 }
 /** The product whose limits a run gets: an included retest keeps the limits it was bought with, even after the credit is
  *  used or the plan ended (phase 2.6); anything else follows the current plan. */
@@ -85,26 +131,31 @@ export const runProduct = (db: Db, orgId: string, projectId: string | null, rete
   const inc = includedRetest(db, retestOf);
   return inc ? product(inc.productId) : currentPlan(db, orgId, Date.now(), projectId).product;
 };
-/** Decide what a new inspection is charged to, inside the job transaction. Synthetic targets are always free. */
-export function chargeFor(db: Db, orgId: string, origin: string, plan: InspectionPlan, retestOf: string | null, projectId: string | null = null): { productId: Product['id']; entitlementId: string | null } {
-  if (!paidFeatures(plan) || targetApproval(db, origin)?.kind === 'synthetic') return { productId: 'website_check', entitlementId: null };
-  // a retest of a charged inspection is included up to the product's retest allowance
+/** Decide what a new inspection is charged to, inside the job transaction. Synthetic targets are always free.
+ *  A retest beyond the included ones is refused unless the buyer chose to run it as a new inspection (`useInspection`):
+ *  then it uses exactly one inspection of a credit or of the month, like any new inspection. */
+export function chargeFor(db: Db, orgId: string, origin: string, plan: InspectionPlan, retestOf: string | null, projectId: string | null = null, o: { useInspection?: boolean } = {}): Charge {
+  if (!paidFeatures(plan) || targetApproval(db, origin)?.kind === 'synthetic') return { productId: 'website_check', entitlementId: null, kind: 'free' };
   const inc = includedRetest(db, retestOf);
   if (inc) return inc;
+  if (retestOf && chainRoot(db, retestOf)?.entitlement_id && !o.useInspection) {
+    const st = retestStatus(db, retestOf);
+    throw new HttpError(402, st && st.limit > 0
+      ? `The ${st.limit} included retests ${st.scope === 'month' ? 'of this month' : 'of this inspection'} are used or the plan has ended. ${st.baseLeft ? `You can run it as a new inspection (${st.baseLeft} left).` : 'No inspection is left to run it as a new one.'}`
+      : 'This retest is not included. Start a new inspection.');
+  }
   const { product: p, entitlement: e } = currentPlan(db, orgId, Date.now(), projectId);
   if (!e) throw new HttpError(402, 'Checks of your requirements, signed-in pages, APIs and source code need an inspection credit or a plan. During early access they are open to pilot customers: write to hello@tengvori.com.');
   if (e.kind === 'credit') {
     // the conditional update is the lock: when two inspections race for the last credit only one row changes
     const r = db.prepare('UPDATE entitlements SET credits_used = credits_used + 1, updated_at = ? WHERE id = ? AND credits_used < credits_total').run(now(), e.id);
     if (Number(r.changes) === 0) throw new HttpError(402, 'The last inspection credit was just used by another inspection.');
-  } else {
-    const since = e.period_start ?? new Date(Date.now() - 30 * 864e5).toISOString();
-    // an inspection that ended before any check ran does not count (the subscription equivalent of a restored credit)
-    const n = (db.prepare(`SELECT COUNT(*) n FROM jobs WHERE entitlement_id = ? AND retest_of IS NULL AND created_at >= ? AND NOT (state IN ('failed','cancelled') AND COALESCE(json_extract(report_json, '$.checksRun'), 0) = 0)`).get(e.id, since) as { n: number }).n;
-    if (n >= p.limits.scheduledPerMonth) throw new HttpError(402, `This month's ${p.limits.scheduledPerMonth} inspections are used. Retests of them are still included.`);
+  } else if (baseUsed(db, e) >= p.limits.scheduledPerMonth) {
+    const left = p.limits.retests - retestsUsed(db, e, '');
+    throw new HttpError(402, `This month's ${p.limits.scheduledPerMonth} inspections are used.${left > 0 ? ` ${left} included retests of them remain this month.` : ''}`);
   }
   db.prepare('INSERT INTO entitlement_events (entitlement_id, org_id, kind, detail, at) VALUES (?, ?, ?, ?, ?)').run(e.id, orgId, 'charged', p.id, now());
-  return { productId: p.id, entitlementId: e.id };
+  return { productId: p.id, entitlementId: e.id, kind: 'base' };
 }
 
 /** A one-time credit is given back when its inspection ended before any check ran: it failed on Tengvori's side, its
@@ -118,8 +169,9 @@ setUnfinishedHook((db, jobId, why) => { try { restoreUnusedCredit(db, jobId, why
 export function restoreUnusedCredit(db: Db, jobId: string, why: string, o: { noRequirementChecks?: boolean } = {}): boolean {
   if (setting(db, 'billing_credit_restore') === '0') return false;
   return tx(db, () => {
-    const j = db.prepare('SELECT entitlement_id, retest_of, parent_job_id, credit_restored_at, report_json, obs_json, state, org_id FROM jobs WHERE id = ?').get(jobId) as { entitlement_id: string | null; retest_of: string | null; parent_job_id: string | null; credit_restored_at: string | null; report_json: string | null; obs_json: string | null; state: string; org_id: string } | undefined;
-    if (!j?.entitlement_id || j.retest_of || j.parent_job_id || j.credit_restored_at || !(o.noRequirementChecks ? ['completed', 'partial', 'failed', 'cancelled'] : ['failed', 'cancelled']).includes(j.state)) return false;
+    const j = db.prepare('SELECT entitlement_id, charge_kind, parent_job_id, credit_restored_at, report_json, obs_json, state, org_id FROM jobs WHERE id = ?').get(jobId) as { entitlement_id: string | null; charge_kind: string | null; parent_job_id: string | null; credit_restored_at: string | null; report_json: string | null; obs_json: string | null; state: string; org_id: string } | undefined;
+    // only a run that used an inspection gives it back (including a retest the buyer ran as a new inspection)
+    if (!j?.entitlement_id || j.charge_kind !== 'base' || j.parent_job_id || j.credit_restored_at || !(o.noRequirementChecks ? ['completed', 'partial', 'failed', 'cancelled'] : ['failed', 'cancelled']).includes(j.state)) return false;
     // a report with checks that ran means the work was done: nothing to give back
     if (j.report_json && !o.noRequirementChecks) { const r = JSON.parse(j.report_json) as { checksRun?: number }; if ((r.checksRun ?? 0) > 0) return false; }
     const e = db.prepare('SELECT kind FROM entitlements WHERE id = ?').get(j.entitlement_id) as { kind: string } | undefined;

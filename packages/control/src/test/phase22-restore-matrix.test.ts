@@ -154,7 +154,7 @@ test('9. an interrupted migration leaves schema 29 and its data untouched; the n
   assert.equal(check.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'deletions_v3'`).get(), undefined, 'no half-built table');
   check.exec('DROP TABLE ledger_state'); check.close();
   const db = openDb(path);
-  try { assert.equal((db.prepare('SELECT v FROM schema_version').get() as { v: number }).v, 30); assert.equal(head(db), null, 'an existing database: unknown history, operator init'); }
+  try { assert.equal((db.prepare('SELECT v FROM schema_version').get() as { v: number }).v, MIGRATIONS.length); assert.equal(head(db), null, 'an existing database: unknown history, operator init'); }
   finally { db.close(); }
 }));
 

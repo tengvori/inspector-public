@@ -81,13 +81,18 @@ export function purgeRetention(db: Db, cfg: Cfg, at = Date.now(), o: { dryRun?: 
     pools.get(key)!.jobs.push(j);
   }
   for (const [key, { capMb, jobs: js }] of pools) {
-    js.sort((x, y) => Date.parse(y.finished_at) - Date.parse(x.finished_at));   // newest first: the oldest are over the line
-    let total = 0;
+    // newest first (same finishing time: the later id is newer), so the oldest are over the line
+    js.sort((x, y) => Date.parse(y.finished_at) - Date.parse(x.finished_at) || (x.id < y.id ? 1 : x.id > y.id ? -1 : 0));
+    // strictly oldest first (phase 2.7, independent review): the newest runs that fit together are kept and every run older
+    // than the first one that does not fit is removed, even when a smaller older run would still fit in the space left
+    let total = 0, full = false;
     for (const [i, j] of js.entries()) {
-      const size = dirBytes(evidenceDir(cfg, j.id)); total += size;
+      const size = dirBytes(evidenceDir(cfg, j.id));
       // a subscription's latest run is paid evidence of the current state: it is always kept, even alone over the line
-      if (total <= capMb * 1024 * 1024 || !size || (i === 0 && key.startsWith('sub:'))) continue;
-      purgeJob(j.id, 'overCap', size); total -= size; cut.add(j.id);
+      if (i === 0 && key.startsWith('sub:')) { total += size; full = total > capMb * 1024 * 1024; continue; }
+      if (!full && total + size <= capMb * 1024 * 1024) { total += size; continue; }
+      full = true;
+      if (size) { purgeJob(j.id, 'overCap', size); cut.add(j.id); }
     }
   }
   for (const j of live) if (!cut.has(j.id)) { det.keptJobs++; det.keptBytes += dirBytes(evidenceDir(cfg, j.id)); }

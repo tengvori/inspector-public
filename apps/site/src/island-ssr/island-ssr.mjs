@@ -38498,6 +38498,10 @@ var OUTCOMES = (p) => {
 			{
 				i: "diff",
 				tx: L("A history of every run to compare", "Харьцуулах боломжтой ажиллагаа бүрийн түүх")
+			},
+			{
+				i: "repeat",
+				tx: L(`${l.retests} retests a month after fixes`, `Засварын дараа сард ${l.retests} дахин шалгалт`)
 			}
 		];
 	}
@@ -38544,7 +38548,7 @@ var ROWS = [
 	{
 		k: "retests",
 		label: L("Retests included", "Багтсан дахин шалгалт"),
-		v: (p) => n(p.limits.retests)
+		v: (p, l) => p.limits.retests ? `${p.limits.retests} / ${p.kind === "subscription" ? l === "mn" ? "сар" : "month" : l === "mn" ? "шалгалт" : "inspection"}` : DASH
 	},
 	{
 		k: "sched",

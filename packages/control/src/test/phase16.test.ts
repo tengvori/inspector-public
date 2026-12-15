@@ -39,7 +39,7 @@ test('requirement checks are paid, also on public pages: without a credit they a
   const db = fresh(); withCheck(db);
   const plan = { ...websiteCheckPlan('p1', 1), requirements: [req], cases: [compileTemplate('expected_value', { path: '/item/1', text: '$12.00' }, 'T1', req.id, {})] };
   assert.throws(() => chargeFor(db, 'o1', O, plan as never, null, 'p1'), /inspection credit or a plan/);
-  assert.deepEqual(chargeFor(db, 'o1', O, websiteCheckPlan('p1', 1), null, 'p1'), { productId: 'website_check', entitlementId: null }, 'the generic preview stays free');
+  assert.deepEqual(chargeFor(db, 'o1', O, websiteCheckPlan('p1', 1), null, 'p1'), { productId: 'website_check', entitlementId: null, kind: 'free' }, 'the generic preview stays free');
   const e = grantPilot(db, 'o1', 'contract', 'founder', { credits: 1 });
   assert.equal(chargeFor(db, 'o1', O, plan as never, null, 'p1').entitlementId, e);
 });
@@ -55,20 +55,26 @@ test('concurrent inspections follow the plan: one at a time on the free plan, tw
   assert.throws(() => startJob(db, { id: 'p3', org_id: 'o1', origin: 'https://c.example.com' }, passiveGrant('G3', 'https://c.example.com', 30), 'u1', null, []), /Two inspections/);
 });
 
-test('a stop on our side gives a free recovery run that never uses the included retests', () => {
+test('a stop on our side gives a free recovery run (once per stop) that never uses the included retests', () => {
   const db = fresh(); withCheck(db); const e = grantPilot(db, 'o1', 'delivery', 'founder', { credits: 1 });
   const used = () => (db.prepare('SELECT credits_used FROM entitlements WHERE id = ?').get(e) as { credits_used: number }).credits_used;
   const a = startJob(db, P, grant, 'u1', null, [req]); leaseJob(db, 'w'); finishJob(db, a, 'w', 'partial', 'time budget exhausted', { checksRun: 3 });
   assert.equal(used(), 1, 'work was delivered: the credit stays');
-  for (let i = 0; i < 4; i++) { const r = startJob(db, P, grant, 'u1', a, [req]); assert.equal((db.prepare('SELECT entitlement_id FROM jobs WHERE id = ?').get(r) as { entitlement_id: string }).entitlement_id, e); leaseJob(db, 'w'); finishJob(db, r, 'w', 'completed', 'completed', { checksRun: 3 }); }
-  assert.equal(used(), 1, 'four recoveries after our stop: still one credit, retest allowance untouched');
+  const kind = (id: string) => (db.prepare('SELECT entitlement_id e, charge_kind k FROM jobs WHERE id = ?').get(id) as { e: string; k: string });
+  // phase 2.7: one free recovery per stop on our side (the stopped run is the latest of its chain), then the 2 included retests
+  const kinds: string[] = [];
+  for (let i = 0; i < 3; i++) { const r = startJob(db, P, grant, 'u1', a, [req]); assert.equal(kind(r).e, e); kinds.push(kind(r).k); leaseJob(db, 'w'); finishJob(db, r, 'w', 'completed', 'completed', { checksRun: 3 }); }
+  assert.deepEqual(kinds, ['recovery', 'retest', 'retest']);
+  assert.throws(() => startJob(db, P, grant, 'u1', a, [req]), /included retests/);
+  assert.equal(used(), 1, 'a recovery and two retests after our stop: still one credit');
 });
 
 test('included retests stop at the allowance when the inspection finished normally', () => {
   const db = fresh(); withCheck(db); grantPilot(db, 'o1', 'delivery', 'founder', { credits: 1 });
   const a = startJob(db, P, grant, 'u1', null, [req]); leaseJob(db, 'w'); finishJob(db, a, 'w', 'completed', 'completed', { checksRun: 3 });
   for (let i = 0; i < 2; i++) { const r = startJob(db, P, grant, 'u1', a, [req]); leaseJob(db, 'w'); finishJob(db, r, 'w', 'completed', 'completed', { checksRun: 3 }); }
-  assert.throws(() => startJob(db, P, grant, 'u1', a, [req]), /inspection credit/, 'the third retest needs a new credit');
+  assert.throws(() => startJob(db, P, grant, 'u1', a, [req]), /2 included retests of this inspection are used/, 'the third retest is refused without the buyer choosing it');
+  assert.throws(() => startJob(db, P, grant, 'u1', a, [req], undefined, { useInspection: true }), /inspection credit/, 'as a new inspection it needs a new credit');
 });
 
 test('a refund through the provider is recorded as a refund the customer can see', () => {

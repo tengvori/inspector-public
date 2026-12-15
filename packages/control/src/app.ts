@@ -40,7 +40,7 @@ import { RESET_ROUTES } from './reset.js';
 import { TEAM_ROUTES } from './team.js';
 import { PROJECT_TAB_PATH } from './shell.js';
 import { WIZARD_ROUTES, wizardFrame, requirementsExtras } from './wizard.js';
-import { BILLING_ROUTES, chargeFor, currentPlan, handleWebhook, restoreUnusedCredit, runProduct, shellInfo } from './billing.js';
+import { BILLING_ROUTES, chainRoot, chargeFor, currentPlan, includedRetest, retestStatus, handleWebhook, restoreUnusedCredit, runProduct, shellInfo } from './billing.js';
 import { HANDOVER_ROUTES, accessPlan, activeIdentities, authEligible } from './handover.js';
 import { ADMIN_ROUTES, isPlatformAdmin, notifyAdminsOfTarget } from './admin.js';
 import { REVIEW_ROUTES, applyReview, recordProvenance } from './review.js';
@@ -378,14 +378,18 @@ ${can ? '' : `<p class="notice">${!c.user!.verified ? c.l('Confirm your email ad
   { method: 'GET', path: /^\/p\/([\w-]{16})\/i\/([\w-]{16})\/report$/, need: 'user', handler: (c) => {
     const p = projectOf(c, c.params[0]!); const j = jobOf(c, p, c.params[1]!);
     if (!j.report_json) throw new HttpError(404, 'The report is not ready.');
-    const ev = j.evidence_json ? JSON.parse(j.evidence_json) as { id: string; file: string }[] : [];
+    const ev = j.evidence_json ? JSON.parse(j.evidence_json) as { id: string; file: string; omitted?: boolean }[] : [];
     const lang = reportLang(c);
     const out = renderReportHtml(withCorrections(c.db, j.id, JSON.parse(j.report_json) as ReportModel), (id) => { const i = ev.findIndex((x) => x.id === id); return i >= 0 ? `/p/${p.id}/i/${j.id}/ev/${i + 1}` : null; }, { cssHref: `/static/report.css?v=${REPORT_V}`, lang });
+    // screenshots not kept at capture because the inspection's evidence allowance was full (phase 2.7, C24): said at the top
+    const omitted = ev.filter((x) => x.omitted).length;
+    const capNote = omitted ? (lang === 'mn' ? `${omitted} дэлгэцийн зургийг хадгалаагүй: энэ шалгалтын багцын нотолгоо хадгалах багтаамж дүүрсэн. Шалгалт, дүгнэлт бүрэн; эдгээр зургийн холбоос «хадгалаагүй» гэж харагдана.` : `${omitted} screenshot(s) were not kept: this inspection reached its plan's evidence storage allowance. The checks and verdicts are complete; links to those screenshots say they were not kept.`) : '';
+    const top = (note: string) => out.replace('<body><div class="w">', `<body><div class="w"><p class="expired" role="note">${h(note)}</p>${capNote ? `<p class="expired" role="note">${h(capNote)}</p>` : ''}`);
     // after its retention period the evidence is gone but the report stays: say so at the top, with the date (phase 2.6)
-    if (!j.evidence_purged_at) return html(out);
+    if (!j.evidence_purged_at) return html(capNote ? out.replace('<body><div class="w">', `<body><div class="w"><p class="expired" role="note">${h(capNote)}</p>`) : out);
     const d = j.evidence_purged_at.slice(0, 10);
     const note = lang === 'mn' ? `Энэ шалгалтын нотолгоог (дэлгэцийн зураг, бүртгэл) хадгалах хугацаа дууссаны дараа ${d}-нд устгасан. Тайлан, дүгнэлт, алдааны жагсаалт хэвээр.` : `The evidence of this inspection (screenshots and logs) was removed on ${d}, at the end of its retention period. The report, its verdicts and findings remain.`;
-    return html(out.replace('<body><div class="w">', `<body><div class="w"><p class="expired" role="note">${h(note)}</p>`));
+    return html(top(note));
   } },
   { method: 'GET', path: /^\/p\/([\w-]{16})\/i\/([\w-]{16})\/actions\.txt$/, need: 'user', handler: (c) => {
     const p = projectOf(c, c.params[0]!); const j = jobOf(c, p, c.params[1]!);
@@ -422,7 +426,9 @@ ${can ? '' : `<p class="notice">${!c.user!.verified ? c.l('Confirm your email ad
     // "repeat" (default) re-runs exactly the checks of that inspection: same plan, requirement versions, assertions and
     // expected values, no AI. "fresh" builds a new plan from the latest approvals (new requirements, checks, access).
     const fresh = first(c.form, 'kind') === 'fresh';
-    const id = startJob(c.db, p, g.grant, c.user!.id, j.id, projectRequirements(c.db, c.cfg, p.id), signedInFor(c.db, c.cfg, p, g.grant, j.id), fresh ? {} : { repeatOf: j.id });
+    // a retest beyond the included ones runs only when the buyer chose "as a new inspection" (it uses one inspection)
+    const useInspection = first(c.form, 'use') === 'inspection';
+    const id = startJob(c.db, p, g.grant, c.user!.id, j.id, projectRequirements(c.db, c.cfg, p.id), signedInFor(c.db, c.cfg, p, g.grant, j.id), { ...(fresh ? {} : { repeatOf: j.id }), useInspection });
     audit(c, p.org_id, fresh ? 'inspection.retest.fresh' : 'inspection.retest.repeat', id);
     return redirect(`/p/${p.id}/i/${id}?m=started`);
   } },
@@ -450,6 +456,23 @@ ${can ? '' : `<p class="notice">${!c.user!.verified ? c.l('Confirm your email ad
   ...OBLIGATION_ROUTES,
 ];
 
+/** The two retest buttons with what they use (phase 2.7): an included retest, a free re-run after a stop on our side, or,
+ *  once the included retests are used, a new inspection the buyer chooses explicitly (never silently). */
+function retestButtons(c: Ctx, p: ProjectRow, j: JobRow): { buttons: string; note: string } {
+  const st = retestStatus(c.db, j.id); const inc = st ? includedRetest(c.db, j.id) : null;
+  const asNew = !!st && !inc; const blocked = asNew && !st.baseLeft;
+  const use = asNew ? '<input type="hidden" name="use" value="inspection">' : '';
+  const sfx = asNew ? c.l(' as a new inspection', ' шинэ шалгалтаар') : '';
+  const btn = (kind: string, en: string, mn: string, cls?: string) => post(`/p/${p.id}/i/${j.id}/retest`, c.token, `<input type="hidden" name="kind" value="${kind}">${use}${button(c.l(en, mn) + sfx, cls)}`);
+  const buttons = blocked ? '' : btn('repeat', 'Repeat these checks', 'Эдгээр шалгалтыг давтах') + btn('fresh', 'Check again with latest requirements', 'Сүүлийн шаардлагаар дахин шалгах', 'btn ghost');
+  if (!st) return { buttons, note: '' };
+  const scope = st.scope === 'month' ? c.l('this month', 'энэ сард') : c.l('for this inspection', 'энэ шалгалтад');
+  const note = inc?.kind === 'recovery' ? c.l('This run stopped on our side: running it again is free and uses no retest.', 'Энэ ажил манай талын шалтгаанаар зогссон: дахин ажиллуулахад үнэгүй, дахин шалгалтын эрх хасагдахгүй.')
+    : inc ? c.l(`Included retests used ${scope}: ${st.used} of ${st.limit}.`, `Багцад орсон дахин шалгалт ${scope}: ${st.limit}-ээс ${st.used} ашигласан.`)
+    : blocked ? c.l(`The ${st.limit} included retests ${scope} are used and no inspection is left. A retest needs a new inspection credit or the next month.`, `${scope} багцад орсон ${st.limit} дахин шалгалт дууссан, үлдсэн шалгалт алга. Дахин шалгахад шинэ кредит эсвэл дараагийн сар хэрэгтэй.`)
+    : c.l(`The ${st.limit} included retests ${scope} are used. Running it again uses one of your ${st.baseLeft} remaining inspection(s).`, `${scope} багцад орсон ${st.limit} дахин шалгалт дууссан. Дахин ажиллуулбал үлдсэн ${st.baseLeft} шалгалтаас нэгийг ашиглана.`);
+  return { buttons, note: `<p class="muted small" data-retests>${h(note)}</p>` };
+}
 function summary(p: ProjectRow, j: JobRow, r: ReportModel, c: Ctx): string {
   const corr = withCorrections(c.db, j.id, r).corrections ?? [];
   const tone = r.decision.state === 'action_required' ? 'bad' : r.decision.state === 'ready_for_review' ? 'ok' : r.decision.state === 'preview' ? 'info' : 'warn';
@@ -462,7 +485,8 @@ function summary(p: ProjectRow, j: JobRow, r: ReportModel, c: Ctx): string {
 
   const COV: Record<string, [string, string]> = { action_required: ['Action required', 'Засвар шаардлагатай'], verified: ['Verified within scope', 'Хүрээнд баталгаажсан'], partial: ['Partially verified', 'Хэсэгчлэн баталгаажсан'], pending: ['Not yet verified', 'Хараахан баталгаажаагүй'], not_connected: ['Not connected', 'Холбогдоогүй'], limited: ['Limited scope', 'Хязгаарлагдмал хүрээ'], not_provided: ['Not provided', 'Өгөгдөөгүй'] };
   const AREA: Record<string, string> = { functional: 'Функциональ шаардлага', contract: 'Гэрээний шаардлага', signed_in: 'Нэвтэрсэн хэсгийн ажиллагаа', website: 'Вэбсайтын чанар', mobile: 'Гар утас, таблетад тохирох байдал', accessibility: 'Хүртээмж (автомат дүрэм)', source: 'Эх кодын хяналт', security: 'Аюулгүй байдлын үнэлгээ' };
-  return `<div class="pagehead"><div><p class="eyebrow">${h(p.name)} · ${when(j.finished_at)}</p><h1>${c.l('Your inspection report', 'Шалгалтын тайлан')}</h1></div><div class="actions"><a class="btn ghost" href="/p/${p.id}/i/${j.id}/report">${c.l('Open full report', 'Бүтэн тайлан нээх')}</a><a class="btn ghost" href="/p/${p.id}/i/${j.id}/actions.txt">${c.l('Send to developer (text)', 'Хөгжүүлэгчид илгээх (текст)')}</a>${post(`/p/${p.id}/i/${j.id}/retest`, c.token, `<input type="hidden" name="kind" value="repeat">${button(c.l('Repeat these checks', 'Эдгээр шалгалтыг давтах'))}`)}${post(`/p/${p.id}/i/${j.id}/retest`, c.token, `<input type="hidden" name="kind" value="fresh">${button(c.l('Check again with latest requirements', 'Сүүлийн шаардлагаар дахин шалгах'), 'btn ghost')}`)}</div></div>
+  const rb = retestButtons(c, p, j);
+  return `<div class="pagehead"><div><p class="eyebrow">${h(p.name)} · ${when(j.finished_at)}</p><h1>${c.l('Your inspection report', 'Шалгалтын тайлан')}</h1></div><div class="actions"><a class="btn ghost" href="/p/${p.id}/i/${j.id}/report">${c.l('Open full report', 'Бүтэн тайлан нээх')}</a><a class="btn ghost" href="/p/${p.id}/i/${j.id}/actions.txt">${c.l('Send to developer (text)', 'Хөгжүүлэгчид илгээх (текст)')}</a>${rb.buttons}</div></div>${rb.note}
 <p class="muted small">${c.l('Repeat these checks: exactly the same checks, expected values and test data as this report, so results can be compared. Check again with latest requirements: a new plan from your current requirements, access and approved checks.', 'Эдгээр шалгалтыг давтах: энэ тайлантай яг ижил шалгалт, хүлээгдэх утга, тест өгөгдлөөр ажиллана, тиймээс үр дүнг харьцуулж болно. Сүүлийн шаардлагаар дахин шалгах: одоогийн шаардлага, хандалт, батлагдсан шалгалтаас шинэ төлөвлөгөө гаргана.')}</p>
 ${corr.map((x) => { const k = correctionText(x, c.lang); return `<div class="banner b-${k.tone}"><strong>${h(k.title)}</strong> ${h(k.body)}${x.supersededBy ? ` <a href="/p/${p.id}/i/${h(x.supersededBy)}">${c.l('Open the newer report', 'Шинэ тайланг нээх')}</a>` : ''}</div>`; }).join('')}<div class="banner b-${tone}"><strong>${h(mn ? d[2] : d[0])}</strong> ${h(mn ? d[3] : d[1])}</div>
 <div class="counts">${summaryCounts(r).map((x) => `<div class="${x.tone}"><span>${h(c.l(x.label.en, x.label.mn))}</span><b>${x.value}</b></div>`).join('')}</div>
@@ -479,13 +503,13 @@ export const jobOf = (c: Ctx, p: ProjectRow, id: string): JobRow => {
 };
 
 /** Approve the website-check plan (immutable revision + digest) and queue a job bound to the grant version. */
-export function startJob(db: Db, p: { id: string; org_id: string; origin: string }, grant: ScopeGrant, userId: string, retestOf: string | null, extra: Requirement[] = [], si: { access: RoleAccess[]; requirements: Requirement[]; api?: { base: string; origin?: string; checks: ApiCheck[]; expectations?: ApiExpectation[] }; source?: SourcePlan } = { access: [], requirements: [] }, opts: { mode?: 'approved' | 'agent'; repeatOf?: string; noCharge?: boolean; ack?: string } = {}): string {
+export function startJob(db: Db, p: { id: string; org_id: string; origin: string }, grant: ScopeGrant, userId: string, retestOf: string | null, extra: Requirement[] = [], si: { access: RoleAccess[]; requirements: Requirement[]; api?: { base: string; origin?: string; checks: ApiCheck[]; expectations?: ApiExpectation[] }; source?: SourcePlan } = { access: [], requirements: [] }, opts: { mode?: 'approved' | 'agent'; repeatOf?: string; noCharge?: boolean; ack?: string; useInspection?: boolean } = {}): string {
   // no credit is used: paid checks (signed-in roles, API, source) stay out, only the free public checks run
   if (opts.noCharge) si = { access: [], requirements: [] };
   return tx(db, () => {
     // one inspection of a project at a time: a double click or a second tab never starts (and charges) a second run
     if (db.prepare(`SELECT 1 FROM jobs WHERE project_id = ? AND parent_job_id IS NULL AND state IN ('queued','running')`).get(p.id)) throw new HttpError(409, 'An inspection of this project is already running. Wait for it to finish.');
-    if (opts.repeatOf) return repeatJob(db, p, grant, userId, opts.repeatOf);
+    if (opts.repeatOf) return repeatJob(db, p, grant, userId, opts.repeatOf, !!opts.useInspection);
     const running = (db.prepare(`SELECT COUNT(*) n FROM jobs WHERE org_id = ? AND state IN ('queued','running')`).get(p.org_id) as { n: number }).n;
     const cap = currentPlan(db, p.org_id, Date.now(), p.id).product.limits.concurrentJobs;
     if (running >= cap) throw new HttpError(429, cap === 1 ? 'An inspection is already running in this workspace (your plan runs one at a time). Wait for it to finish.' : 'Two inspections are already running in this workspace. Wait for one to finish.');
@@ -514,8 +538,10 @@ export function startJob(db: Db, p: { id: string; org_id: string; origin: string
     const id = newId();
     // a paid credit is used only when at least one buyer requirement has a check that can run (phase 1.5 §4): otherwise
     // the run is the free website preview, never a paid inspection that delivers only generic checks
-    const charge = opts.noCharge ? { productId: 'website_check' as const, entitlementId: null } : chargeFor(db, p.org_id, p.origin, plan, retestOf, p.id);
-    db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, retest_of, state, created_by, created_at, entitlement_id, product_id, mode) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, '${opts.mode === 'agent' ? 'agent' : 'approved'}')`).run(id, p.org_id, p.id, planId!, grant.id, grant.version, retestOf, userId, now(), charge.entitlementId, charge.productId);
+    const charge = opts.noCharge ? { productId: 'website_check' as const, entitlementId: null, kind: 'free' as const } : chargeFor(db, p.org_id, p.origin, plan, retestOf, p.id, { useInspection: !!opts.useInspection });
+    // a retest points at the inspection it belongs to (the start of its chain), which is what it is compared and counted with
+    const of = retestOf ? chainRoot(db, retestOf)?.id ?? retestOf : null;
+    db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, retest_of, state, created_by, created_at, entitlement_id, product_id, mode, charge_kind) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, '${opts.mode === 'agent' ? 'agent' : 'approved'}', ?)`).run(id, p.org_id, p.id, planId!, grant.id, grant.version, of, userId, now(), charge.entitlementId, charge.productId, charge.entitlementId ? charge.kind : null);
     if (opts.ack) db.prepare('UPDATE jobs SET coverage_ack = ? WHERE id = ?').run(opts.ack, id);
     event(db, id, 'state', retestOf ? 'retest queued with the same approved checks' : opts.noCharge ? 'queued (free website preview: requirement checks held back, no credit used)' : 'queued');
     return id;
@@ -525,16 +551,16 @@ export function startJob(db: Db, p: { id: string; org_id: string; origin: string
 /** Repeat an earlier inspection exactly: its own plan row (the frozen checks, requirement versions, assertions, expected
  *  values and test facts), with the project's current permission, which must still cover the plan. No AI runs: an
  *  AI-assisted inspection is repeated as its executed checks. Charged like a retest of the original. */
-function repeatJob(db: Db, p: { id: string; org_id: string; origin: string }, grant: ScopeGrant, userId: string, of: string): string {
+function repeatJob(db: Db, p: { id: string; org_id: string; origin: string }, grant: ScopeGrant, userId: string, of: string, useInspection = false): string {
   const src = db.prepare('SELECT id, plan_id, retest_of, repeat_of FROM jobs WHERE id = ? AND project_id = ?').get(of, p.id) as { id: string; plan_id: string; retest_of: string | null; repeat_of: string | null } | undefined;
   if (!src) throw new HttpError(404, 'There is no such inspection.');
   const plan = JSON.parse((db.prepare('SELECT plan_json FROM plans WHERE id = ?').get(src.plan_id) as { plan_json: string }).plan_json) as InspectionPlan;
   try { validatePlan(plan, grant); } catch (e) { throw new HttpError(409, `The current permission no longer covers these checks (${(e as Error).message.slice(0, 120)}). Use "Check again with latest requirements".`); }
-  const root = src.retest_of ?? src.id;
-  const charge = chargeFor(db, p.org_id, p.origin, plan, root, p.id);
+  const root = chainRoot(db, src.id)?.id ?? src.id;
+  const charge = chargeFor(db, p.org_id, p.origin, plan, src.id, p.id, { useInspection });
   const id = newId();
-  db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, retest_of, repeat_of, state, created_by, created_at, entitlement_id, product_id, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, 'approved')`)
-    .run(id, p.org_id, p.id, src.plan_id, grant.id, grant.version, root, src.id, userId, now(), charge.entitlementId, charge.productId);
+  db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, retest_of, repeat_of, state, created_by, created_at, entitlement_id, product_id, mode, charge_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, 'approved', ?)`)
+    .run(id, p.org_id, p.id, src.plan_id, grant.id, grant.version, root, src.id, userId, now(), charge.entitlementId, charge.productId, charge.entitlementId ? charge.kind : null);
   event(db, id, 'state', `repeat of ${src.id} queued: the same frozen checks (plan ${src.plan_id.slice(0, 6)}), no AI`);
   return id;
 }

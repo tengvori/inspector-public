@@ -13,6 +13,7 @@ import { runJob } from '@tengvori/worker';
 import { type Db, event, finishJob, heartbeat, leaseJob } from './db.js';
 import type { Mailer } from './mail.js';
 import { chargeStillValid } from './billing.js';
+import { admitWrittenEvidence } from './capture.js';
 import { directPhases, runAgentJob } from './agentjob.js';
 
 export interface WorkerConfig { dataDir: string; baseUrl: string; mailer?: Mailer; targetPolicy?: 'approved' | 'open'; vault?: Vault; github?: GitHubApp; ai?: AiRuntime | null }
@@ -23,7 +24,7 @@ export async function workOnce(db: Db, cfg: WorkerConfig, workerId: string): Pro
   const lease = leaseJob(db, workerId, Date.now(), ['approved', 'agent']);
   if (!lease) return false;
   if ((db.prepare('SELECT mode FROM jobs WHERE id = ?').get(lease.id) as { mode: string }).mode === 'agent') {
-    await runAgentJob(db, cfg.ai, lease.id, workerId, (job, stop) => directPhases(db, cfg, job, stop));
+    await runAgentJob(db, cfg.ai, lease.id, workerId, (job, stop) => directPhases(db, cfg, job, stop), cfg.dataDir);
     return true;
   }
   const j = db.prepare(`SELECT j.id, j.entitlement_id, p.id AS pid, p.url, g.grant_json, g.revoked_at, pl.plan_json
@@ -46,6 +47,7 @@ export async function workOnce(db: Db, cfg: WorkerConfig, workerId: string): Pro
   try {
     const obs = await runJob({ jobId: j.id, grant, plan, startUrl: j.url, evidenceDir: join(cfg.dataDir, 'evidence', j.id), shouldStop: stopRequested, credentials: plan.access?.length ? jobCredentials(db, cfg, j.pid, plan.access.map((a) => a.role)) : [], ...(plan.api?.checks.some((ch) => ch.needsCredential) ? { apiAuth: jobApiAuth(db, cfg, j.pid) ?? undefined } : {}), ...(plan.source ? { ...(await jobSourceAccess(db, githubApp(db, cfg), j.pid).then((a) => (a ? { sourceAccess: a } : {}), (e) => ({ sourceUnavailable: String((e as Error).message).slice(0, 160) }))) } : {}) });
     event(db, j.id, 'progress', `visited ${obs.pages.length} page(s), ${obs.evidence.length} screenshot(s)`);
+    admitWrittenEvidence(db, cfg.dataDir, j.id, obs.evidence.map((e) => e.file));   // bounded capture (C24), in capture order
     completeJob(db, cfg, j.id, workerId, obs);
   } catch (e) {
     console.error(new Date().toISOString(), 'job', j.id, e);

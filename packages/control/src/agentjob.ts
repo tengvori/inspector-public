@@ -24,6 +24,7 @@ import { currentPlan, inGrace, restoreUnusedCredit } from './billing.js';
 import { recordProvenance, refreshReviewState } from './review.js';
 import { jobCredentials } from './handover.js';
 import { jobApiAuth } from './apiaccess.js';
+import { admitWrittenEvidence, evidenceRecord } from './capture.js';
 
 export type RunPhase = (plan: InspectionPlan, label: string) => Promise<Observations>;
 
@@ -60,7 +61,9 @@ export function directPhases(db: Db, cfg: { dataDir: string; vault?: import('./v
       credentials: plan.access?.length ? jobCredentials(db, cfg, job.project_id, plan.access.map((a) => a.role)) : [],
       ...(plan.api?.checks.some((ch) => ch.needsCredential) ? { apiAuth: jobApiAuth(db, cfg, job.project_id) ?? undefined } : {}) });
     event(db, job.id, 'progress', `${label}: ${obs.pages.length} page(s), ${obs.cases.length} check run(s)`);
-    return prefixEvidence(obs, prefix, tmp, join(cfg.dataDir, 'evidence', job.id));
+    const out = prefixEvidence(obs, prefix, tmp, join(cfg.dataDir, 'evidence', job.id));
+    admitWrittenEvidence(db, cfg.dataDir, job.id, out.evidence.map((e) => e.file));   // bounded capture (C24): the parent's allowance
+    return out;
   };
 }
 
@@ -106,7 +109,7 @@ export function scopeViolations(approved: InspectionPlan, grant: ScopeGrant, exe
 }
 
 /** Run one leased 'agent' job to its report. `worker` is the lease owner (the orchestrator). */
-export async function runAgentJob(db: Db, ai: AiRuntime | null | undefined, jobId: string, worker: string, phases: (job: AgentJobRow, stop: () => boolean) => RunPhase): Promise<void> {
+export async function runAgentJob(db: Db, ai: AiRuntime | null | undefined, jobId: string, worker: string, phases: (job: AgentJobRow, stop: () => boolean) => RunPhase, dataDir?: string): Promise<void> {
   const j = db.prepare(`SELECT j.id, j.org_id, j.project_id, j.grant_id, j.grant_version, j.created_by, j.plan_id, p.name, p.url, g.grant_json, g.revoked_at, pl.plan_json
     FROM jobs j JOIN projects p ON p.id = j.project_id JOIN scope_grants g ON g.id = j.grant_id AND g.version = j.grant_version JOIN plans pl ON pl.id = j.plan_id WHERE j.id = ?`).get(jobId) as AgentJobRow | undefined;
   if (!j) return;
@@ -144,7 +147,8 @@ export async function runAgentJob(db: Db, ai: AiRuntime | null | undefined, jobI
   db.prepare('UPDATE jobs SET agent_json = ? WHERE id = ?').run(JSON.stringify(agent), jobId);
   for (const e of r.trajectory) event(db, jobId, 'progress', `${e.state}: ${e.summary.slice(0, 200)}`);
   const state = r.observations.stopReason === 'completed' ? 'completed' : r.observations.stopReason === 'stopped by user' ? 'cancelled' : 'partial';
-  if (finishJob(db, jobId, worker, state, r.observations.stopReason, report, r.observations.evidence.map((e) => ({ id: e.id, file: e.file, sha256: e.sha256 })))) {
+  const items = r.observations.evidence.map((e) => ({ id: e.id, file: e.file, sha256: e.sha256 }));
+  if (finishJob(db, jobId, worker, state, r.observations.stopReason, report, dataDir ? evidenceRecord(db, dataDir, jobId, items) : items)) {
     refreshReviewState(db, jobId);
     if (!aiCaseIds.length) restoreUnusedCredit(db, jobId, 'the AI proposed no requirement check (stopped or unavailable): only general checks ran', { noRequirementChecks: true });
   }
@@ -159,7 +163,7 @@ export async function orchestrateOnce(db: Db, ai: AiRuntime | null | undefined, 
   const lease = leaseJob(db, worker, Date.now(), ['agent']); if (!lease) return false;
   // the orchestrator renews its own lease while the agent works (children have their own leases)
   const beat = setInterval(() => db.prepare(`UPDATE jobs SET lease_until = ? WHERE id = ? AND lease_owner = ? AND state = 'running'`).run(Date.now() + 60_000, lease.id, worker), 15_000);
-  try { await runAgentJob(db, ai, lease.id, worker, (job, stop) => childPhases(db, cfg, job, stop)); }
+  try { await runAgentJob(db, ai, lease.id, worker, (job, stop) => childPhases(db, cfg, job, stop), cfg.dataDir); }
   finally { clearInterval(beat); }
   return true;
 }

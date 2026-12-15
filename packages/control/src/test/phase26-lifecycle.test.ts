@@ -28,8 +28,8 @@ const order = (db: Db, id: string, prod: string) => applyEvent(db, { type: 'orde
 function inspect(db: Db, dir: string, project: string, mb: number, end: 'completed' | 'failed' = 'completed', checksRun = 5, retestOf: string | null = null) {
   const ch = chargeFor(db, 'o1', 'https://a.example', PAID, retestOf, project);
   const id = newId();
-  db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, state, created_at, product_id, entitlement_id, retest_of, mode) VALUES (?, 'o1', ?, 'x', 'g', 1, 'queued', ?, ?, ?, ?, 'approved')`)
-    .run(id, project, iso(Date.now()), ch.productId, ch.entitlementId, retestOf);
+  db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, state, created_at, product_id, entitlement_id, retest_of, mode, charge_kind) VALUES (?, 'o1', ?, 'x', 'g', 1, 'queued', ?, ?, ?, ?, 'approved', ?)`)
+    .run(id, project, iso(Date.now()), ch.productId, ch.entitlementId, retestOf, ch.entitlementId ? ch.kind : null);
   const lease = leaseJob(db, 'w1'); assert.equal(lease?.id, id);
   finishJob(db, id, 'w1', end, end === 'failed' ? 'worker crashed' : 'completed', { checksRun: end === 'failed' ? 0 : checksRun });
   const d = join(dir, 'evidence', id); mkdirSync(d, { recursive: true });

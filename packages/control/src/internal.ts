@@ -2,7 +2,7 @@
 // progress, uploads evidence and hands raw observations back over this API with a machine token. Verdicts and reports
 // are computed here, in the control plane. Not exposed through nginx (location /internal/ is denied there).
 import type { IncomingMessage } from 'node:http';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { buildReport, verify, type InspectionPlan, type Observations, type ReportModel, type ScopeGrant } from '@tengvori/core';
@@ -20,6 +20,7 @@ import { deliver, type Mailer } from './mail.js';
 import { branded } from './mailtpl.js';
 import { aiCaseIdsOf, refreshReviewState } from './review.js';
 import { chargeStillValid } from './billing.js';
+import { evidenceRecord, storeEvidence } from './capture.js';
 
 const json = (status: number, body: unknown): Reply => ({ status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify(body) });
 
@@ -61,8 +62,8 @@ export async function handleInternal(db: Db, cfg: InternalConfig, req: IncomingM
     if (!owns(db, job, worker, req)) throw new HttpError(409, 'not your job');
     const buf = await readBody(req, 6 * 1024 * 1024);
     if (buf.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new HttpError(400, 'not a PNG');
-    const dir = join(cfg.dataDir, 'evidence', job); mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, file), buf);
+    // bounded capture (C24): stored only within the inspection's evidence allowance; 413 = not kept, the run continues
+    if (!storeEvidence(db, cfg.dataDir, job, file, buf)) return json(413, { kept: false, reason: 'evidence allowance full' });
     return json(200, { sha256: createHash('sha256').update(buf).digest('hex') });
   }
   const body = JSON.parse((await readBody(req, 8 * 1024 * 1024)).toString('utf8') || '{}') as Record<string, unknown>;
@@ -131,7 +132,8 @@ const owns = (db: Db, job: string, worker: string, req: IncomingMessage) => {
 };
 
 /** Verify observations and store the report (shared by the in-process and the remote worker). */
-export function completeJob(db: Db, cfg: { baseUrl: string; mailer?: Mailer; ai?: AiRuntime | null }, jobId: string, worker: string, obs: Observations) {
+export function completeJob(db: Db, cfg: { baseUrl: string; dataDir?: string; mailer?: Mailer; ai?: AiRuntime | null }, jobId: string, worker: string, obs: Observations) {
+  const evidence = cfg.dataDir ? evidenceRecord(db, cfg.dataDir, jobId, obs.evidence.map((e) => ({ id: e.id, file: e.file, sha256: e.sha256 }))) : obs.evidence.map((e) => ({ id: e.id, file: e.file, sha256: e.sha256 }));
   const j = db.prepare(`SELECT j.id, j.retest_of, j.created_by, p.id AS pid, p.name, g.grant_json, pl.plan_json, j.plan_id FROM jobs j JOIN projects p ON p.id = j.project_id JOIN scope_grants g ON g.id = j.grant_id AND g.version = j.grant_version JOIN plans pl ON pl.id = j.plan_id WHERE j.id = ?`).get(jobId) as
     { id: string; retest_of: string | null; created_by: string | null; pid: string; name: string; grant_json: string; plan_json: string; plan_id: string };
   const plan = JSON.parse(j.plan_json) as InspectionPlan; const grant = JSON.parse(j.grant_json) as ScopeGrant;
@@ -141,7 +143,7 @@ export function completeJob(db: Db, cfg: { baseUrl: string; mailer?: Mailer; ai?
   const parent = (db.prepare('SELECT parent_job_id FROM jobs WHERE id = ?').get(jobId) as { parent_job_id: string | null }).parent_job_id;
   if (parent) {
     const st = obs.stopReason === 'completed' ? 'completed' : obs.stopReason === 'stopped by user' ? 'cancelled' : 'partial';
-    if (finishJob(db, jobId, worker, st, obs.stopReason, undefined, obs.evidence.map((e) => ({ id: e.id, file: e.file, sha256: e.sha256 })))) db.prepare('UPDATE jobs SET obs_json = ? WHERE id = ?').run(JSON.stringify(obs), jobId);
+    if (finishJob(db, jobId, worker, st, obs.stopReason, undefined, evidence)) db.prepare('UPDATE jobs SET obs_json = ? WHERE id = ?').run(JSON.stringify(obs), jobId);
     return;
   }
   // retest history: compare with the previous inspection of this project that produced a report
@@ -153,7 +155,7 @@ export function completeJob(db: Db, cfg: { baseUrl: string; mailer?: Mailer; ai?
   const assisted = aiCaseIds.length > 0;
   const report = buildReport(plan, grant, obs, verify(plan, obs), { name: j.name, release: j.retest_of ? 'Retest' : (plan.access?.length ? 'Website and signed-in check' : 'Website check'), example: false, ...(assisted ? { assisted: { reviewed: false, aiCaseIds } } : {}) }, previous);
   const state = obs.stopReason === 'completed' ? 'completed' : obs.stopReason === 'stopped by user' ? 'cancelled' : 'partial';
-  if (!finishJob(db, jobId, worker, state, obs.stopReason, report, obs.evidence.map((e) => ({ id: e.id, file: e.file, sha256: e.sha256 })))) return;
+  if (!finishJob(db, jobId, worker, state, obs.stopReason, report, evidence)) return;
   if (assisted) refreshReviewState(db, jobId);
   // what this inspection saw (paths, controls, readable text) for AI planning; expires with the evidence
   try { const inv = JSON.stringify(buildInventory(obs.pages, (obs.signIns ?? []).filter((s) => s.outcome === 'signed_in').map((s) => s.role), {})); if (inv.length < 200_000) db.prepare('UPDATE jobs SET inventory_json = ? WHERE id = ?').run(inv, jobId); } catch { /* not needed for the report */ }

@@ -67,7 +67,7 @@ test('Monitoring: 4 scheduled inspections per month are charged, the 5th is refu
     for (let i = 0; i < 4; i++) {
       const ch = chargeFor(db, 'o1', p.origin, PAID, null, 'p1'); assert.equal(ch.productId, 'monitoring', `run ${i + 1}`);
       const id = newId(); ids.push(id);
-      db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, state, created_at, finished_at, product_id, entitlement_id) VALUES (?, 'o1', 'p1', 'x', 'g', 1, 'completed', ?, ?, 'monitoring', ?)`).run(id, iso(Date.now()), iso(Date.now()), ch.entitlementId);
+      db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, state, created_at, finished_at, product_id, entitlement_id, charge_kind) VALUES (?, 'o1', 'p1', 'x', 'g', 1, 'completed', ?, ?, 'monitoring', ?, ?)`).run(id, iso(Date.now()), iso(Date.now()), ch.entitlementId, ch.kind);
     }
     assert.throws(() => chargeFor(db, 'o1', p.origin, PAID, null, 'p1'), (e: { status?: number }) => e.status === 402, '5th run of the month');
     assert.equal(chargeFor(db, 'o1', p.origin, PAID, ids[0]!, 'p1').productId, 'monitoring', 'a retest of a monthly run is included');
