@@ -25,6 +25,10 @@ const REFUSALS = ['cannot', 'can not', 'must not', 'may not', 'not allowed', 're
 export const REFUSAL_WORDING = ['no longer', 'not available', 'unavailable', 'already', 'taken', 'cannot', 'can not', 'not allowed', 'refused', 'rejected', 'denied', 'forbidden', 'sorry', 'invalid', 'error', 'do not have access', 'no access', 'not permitted',
   // Mongolian (run 3): already, duplicate, refused, not allowed, not permitted
   'аль хэдийн', 'давхард', 'татгалз', 'хориотой', 'зөвшөөрөхгүй', 'зөвшөөрөгдөхгүй'];
+/** Wording of a refusal that is about the record being taken or repeated (run 4 P0): only this can show a duplicate rule
+ *  from the answer alone. Generic failure words ("error", "sorry", "denied", "try again") never can. */
+export const DUPLICATE_WORDING = ['already', 'no longer available', 'not available', 'unavailable', 'taken', 'duplicate', 'exists', 'in use', 'fully booked', 'twice',
+  'аль хэдийн', 'давхард', 'давхар', 'эзэлсэн', 'дүүрсэн', 'сул биш'];
 /** Wording an application uses when an action went through. Every confirmation needs it (run 3, founder decision: a new
  *  message that does not say the action went through, or a status label, is no confirmation). Generic success words,
  *  never the wording of a particular application. */
@@ -71,6 +75,7 @@ const assertionWords = (a: Assertion): string => {
     // reported as "none of them looks for confirmation")
     case 'confirmationShown': return 'confirmation confirmed confirm';
     case 'duplicateRefused': return 'duplicate twice again refused';
+    case 'duplicateWarningShown': return 'duplicate already taken warning message';
     case 'rowChanged': return CLEAN(`${a.row} ${(a.toState ?? []).join(' ')}`);
     default: return '';
   }

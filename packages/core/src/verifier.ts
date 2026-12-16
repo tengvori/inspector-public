@@ -24,7 +24,8 @@ const describe = (c: TestCase, i: number) => {
     case 'httpOk': return 'the page loads without an HTTP error';
     case 'noConsoleErrors': return 'the browser reports no JavaScript errors';
     case 'confirmationShown': return 'the application confirms the action right after it';
-    case 'duplicateRefused': return 'doing the same action again is refused';
+    case 'duplicateRefused': return 'doing the same action again does not create a second record (counted in the approved record list)';
+    case 'duplicateWarningShown': return 'doing the same action again shows a message that it is already taken';
     case 'rowChanged': return `the row for "${a.row}" shows the change after the action`;
   }
 };
@@ -40,7 +41,8 @@ const describeMn = (c: TestCase, i: number) => {
     case 'httpOk': return 'хуудас HTTP алдаагүй нээгдэнэ';
     case 'noConsoleErrors': return 'хөтөч JavaScript алдаа мэдээлэхгүй';
     case 'confirmationShown': return 'үйлдлийн дараа программ баталгаажуулалт харуулна';
-    case 'duplicateRefused': return 'ижил үйлдлийг дахин хийхэд татгалзана';
+    case 'duplicateRefused': return 'ижил үйлдлийг дахин хийхэд хоёр дахь бүртгэл үүсэхгүй (батлагдсан бүртгэлийн жагсаалтаар тоолсон)';
+    case 'duplicateWarningShown': return 'ижил үйлдлийг дахин хийхэд аль хэдийн байгаа гэсэн мэдэгдэл харагдана';
     case 'rowChanged': return `"${a.row}" мөр үйлдлийн дараа өөрчлөлтийг харуулна`;
   }
 };
@@ -90,18 +92,20 @@ export function caseResult(c: TestCase, attempts: CaseObservation[], obs: Observ
     // the expected outcome was assumed, not stated by the requirement: a contradiction of an assumption is no defect
     if (c.assumption) return { status: 'INCONCLUSIVE', reason: c.assumptionKind === 'discoverability' ? `did not match the wording or place assumed for an outcome the requirement states; the application's own signal was not found (${c.assumption})` : `did not match an assumed outcome that needs the buyer's confirmation (${c.assumption})`, failed: [], attempt: first };
     const failed = first.assertions.filter((x) => x.observed === false).map((x) => x.index);
+    // two business records counted through the approved record view are the defect itself, whatever page came last
+    const byRecords = first.assertions.some((x) => x.observed === false && x.basis === 'records');
     // landing on a "not found" page shows the steps went to a wrong address, not that the business rule failed in the
     // claimed way — unless the check is about the page being available
-    if (first.finalStatus !== null && [404, 405, 410].includes(first.finalStatus) && !failed.some((i) => ['httpOk', 'urlPath'].includes(c.assertions[i]!.kind)))
+    if (!byRecords && first.finalStatus !== null && [404, 405, 410].includes(first.finalStatus) && !failed.some((i) => ['httpOk', 'urlPath'].includes(c.assertions[i]!.kind)))
       return { status: 'INCONCLUSIVE', reason: `the steps ended on an error page (HTTP ${first.finalStatus}); that alone does not show the requirement fails`, failed: [], attempt: first };
     // a server error is a transport or availability problem, reported apart from business failures: it decides a
     // requirement only when the check is about the page being available (directive 2026-12-13 §2)
-    if (first.finalStatus !== null && first.finalStatus >= 500 && !failed.some((i) => ['httpOk', 'urlPath'].includes(c.assertions[i]!.kind)))
+    if (!byRecords && first.finalStatus !== null && first.finalStatus >= 500 && !failed.some((i) => ['httpOk', 'urlPath'].includes(c.assertions[i]!.kind)))
       return { status: 'INCONCLUSIVE', reason: `the steps ended on a server error (HTTP ${first.finalStatus}); that is a transport or availability problem, not evidence about the business rule`, failed: [], attempt: first };
     // a failure without any recorded evidence (no screenshot, no page text) is not reported as a defect
     if (!first.assertions.some((x) => x.observed === false && x.evidence) && !first.pageText)
       return { status: 'INCONCLUSIVE', reason: 'a check did not hold, but no evidence of it was recorded', failed: [], attempt: first };
-    return { status: 'FAIL', reason: vs.length > 1 ? 'failed and reproduced on an identical re-run' : 'failed (not re-run)', failed, attempt: first };
+    return { status: 'FAIL', reason: vs.length > 1 ? 'failed and reproduced on an identical re-run' : first.reproduction ? `failed (${first.reproduction})` : 'failed (not re-run)', failed, attempt: first };
   }
   // a pass judged by an assumed outcome (or a check that covers the requirement only partly) is not adequate evidence
   if (vs[0] === 'PASS' && c.assumption) return { status: 'INCONCLUSIVE', reason: c.assumptionKind === 'discoverability' ? `passed only on wording or a place assumed for the outcome, not confirmed by what the application showed (${c.assumption})` : `passed only under an assumption that needs the buyer's confirmation (${c.assumption})`, failed: [], attempt: first };

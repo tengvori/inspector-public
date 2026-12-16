@@ -3,11 +3,14 @@
 //                                    responses and the buyer's resolutions (append-only history), and the forms to add one
 //   /p/:pid/i/:jid/compare           side by side with the inspection it re-ran: fixed, new, persistent, regressed,
 //                                    still verified, and no longer comparable (requirement not in both runs, or a new plan)
-//   /p/:pid/i/:jid/export.json       share-safe export: decision, requirements, findings, history; no emails, no user ids,
-//                                    no credentials, no file paths, no internal settings
+//   /p/:pid/i/:jid/export            run 4 P1: choose what to share and preview it before anything is downloaded
+//   /p/:pid/i/:jid/export.share.json redacted report for people outside the workspace: an allowlist (statuses, decisions,
+//                                    counts); free text only when included, and then masked; developer and buyer notes never
+//   /p/:pid/i/:jid/export.private.json  the full report for the workspace's owners and admins (notes included)
+//   /p/:pid/i/:jid/export.json       the old link: now the preview page
 // A response or a resolution never changes a verdict or the report: final acceptance belongs to the buyer, and the
 // record shows who (by role) decided what and when. Notes are deleted with the inspection (ON DELETE CASCADE).
-import type { ReportModel } from '@tengvori/core';
+import { redactText, type RedactionKind, type ReportModel } from '@tengvori/core';
 import { atLeast } from './auth.js';
 import { now } from './db.js';
 import { HttpError, first, html, redirect, type Reply } from './web.js';
@@ -47,7 +50,7 @@ export const FINDING_ROUTES: Route[] = [
     const notes = notesOf(c.db, j.id); const mn = c.lang === 'mn'; const L = (k: string) => (LABEL[k] ? (mn ? LABEL[k]![1] : LABEL[k]![0]) : k);
     const canRespond = atLeast(p.role, 'reviewer'), canResolve = atLeast(p.role, 'admin');
     const opts = (xs: readonly string[]) => xs.map((x) => `<option value="${x}">${h(L(x))}</option>`).join('');
-    const body = `<p><a href="/p/${p.id}/i/${j.id}/report">← ${c.l('Report', 'Тайлан')}</a> · <a href="/p/${p.id}/i/${j.id}/compare">${c.l('Compare with the earlier run', 'Өмнөх шалгалттай харьцуулах')}</a> · <a href="/p/${p.id}/i/${j.id}/export.json">${c.l('Share-safe export (JSON)', 'Хуваалцахад аюулгүй экспорт (JSON)')}</a></p>
+    const body = `<p><a href="/p/${p.id}/i/${j.id}/report">← ${c.l('Report', 'Тайлан')}</a> · <a href="/p/${p.id}/i/${j.id}/compare">${c.l('Compare with the earlier run', 'Өмнөх шалгалттай харьцуулах')}</a> · <a href="/p/${p.id}/i/${j.id}/export">${c.l('Export or share', 'Экспорт, хуваалцах')}</a></p>
 <p class="muted">${c.l('Responses and resolutions are a record next to the report. They never change a verdict; a fix is confirmed only by re-running the same checks.', 'Хариу, шийдвэр нь тайлангийн хажуудах бүртгэл. Дүгнэлтийг өөрчлөхгүй; засвар нь ижил шалгалтыг дахин ажиллуулахад л баталгаажна.')}</p>
 ${r.findings.length ? r.findings.map((f, fi) => { const hist = notes.filter((n) => n.finding_id === f.id); const t = mn && f.mn ? f.mn : f;
   return `<section class="card" id="${h(f.id)}"><h2>${h(t.title)} <small class="muted">${h(f.severity)} · ${h(f.status)}</small></h2>
@@ -81,14 +84,76 @@ ${canResolve ? `<form method="post" action="/p/${p.id}/i/${j.id}/findings/${fi +
   } },
   { method: 'GET', path: /^\/p\/([\w-]{16})\/i\/([\w-]{16})\/export\.json$/, need: 'user', handler: (c) => {
     const p = projectOf(c, c.params[0]!); const j = jobOf(c, p, c.params[1]!);
+    return redirect(`/p/${p.id}/i/${j.id}/export`);
+  } },
+  { method: 'GET', path: /^\/p\/([\w-]{16})\/i\/([\w-]{16})\/export$/, need: 'user', handler: (c) => {
+    const p = projectOf(c, c.params[0]!); const j = jobOf(c, p, c.params[1]!);
+    if (!j.report_json) throw new HttpError(404, c.l('The report is not ready.', 'Тайлан бэлэн болоогүй.'));
+    const inc = includesOf(c.url.searchParams); const out = shareExport(JSON.parse(j.report_json) as ReportModel, notesOf(c.db, j.id), inc);
+    const q = SHARE_PARTS.filter((x) => inc.has(x)).map((x) => `inc=${x}`).join('&');
+    const label: Record<SharePart, [string, string, string, string]> = {
+      requirements: ['Requirement wording', 'Шаардлагын текст', 'The statements from your contract or answers. They can name people, prices or internal details.', 'Гэрээ, хариултаас авсан текст. Хүний нэр, үнэ, дотоод мэдээлэл агуулж болно.'],
+      findings: ['What was expected and observed', 'Хүлээгдэж буй, ажигласан зүйл', 'Finding titles, expected and observed text and the reasons. They can quote what the site showed.', 'Олдворын гарчиг, хүлээгдэж буй/ажигласан текст, шалтгаан. Сайтын харуулсан зүйлийг иш татаж болно.'],
+      locations: ['Page addresses', 'Хуудасны хаяг', 'Where each finding was seen (addresses only; their parameters are removed).', 'Олдвор хаана ажиглагдсан (зөвхөн хаяг; параметрийг хасна).'],
+      steps: ['Steps to reproduce', 'Давтах алхам', 'The steps the inspection took for each finding.', 'Олдвор бүрийн шалгалтын алхам.'],
+      site: ['Site address and project name', 'Сайтын хаяг, төслийн нэр', 'Identifies the site and the client.', 'Сайт болон захиалагчийг танина.'] };
+    const body = `<p><a href="/p/${p.id}/i/${j.id}/report">← ${c.l('Report', 'Тайлан')}</a></p>
+<section class="card"><h2>${c.l('Share report (for people outside this workspace)', 'Хуваалцах тайлан (энэ орчноос гадуурх хүнд)')}</h2>
+<p>${c.l('By default it holds only statuses, importance, decisions and counts: no free text, no notes, no people, no internal ids. Choose what else to include; included text is masked for contact details, secrets, identifiers and address parameters.', 'Анхдагчаар зөвхөн төлөв, ач холбогдол, шийдвэр, тоо орно: чөлөөт текст, тэмдэглэл, хүн, дотоод дугаар байхгүй. Өөр юу оруулахаа сонгоно уу; оруулсан текстээс холбоо барих мэдээлэл, нууц, дугаар, хаягийн параметрийг далдална.')}</p>
+<p class="muted"><b>${c.l('Masking is automatic and cannot recognise every confidential detail (names, prices, business secrets). Read the preview before you send it.', 'Далдлалт автомат бөгөөд бүх нууц мэдээллийг (нэр, үнэ, бизнесийн нууц) таньж чадахгүй. Илгээхээсээ өмнө урьдчилан харахыг уншина уу.')}</b></p>
+<form method="get" action="/p/${p.id}/i/${j.id}/export" class="stack">${SHARE_PARTS.map((x) => `<label><input type="checkbox" name="inc" value="${x}"${inc.has(x) ? ' checked' : ''}> <b>${h(c.l(label[x][0], label[x][1]))}</b> — <span class="muted">${h(c.l(label[x][2], label[x][3]))}</span></label>`).join('')}<button>${c.l('Update preview', 'Урьдчилан харахыг шинэчлэх')}</button></form>
+<h3>${c.l('Exactly what will be shared', 'Яг юу хуваалцагдах вэ')}</h3><p class="muted">${h(c.l(`${out.masked.total} value(s) masked`, `${out.masked.total} утга далдлагдсан`))}</p>
+<pre class="preview" tabindex="0">${h(JSON.stringify(out, null, 1))}</pre>
+<p><a class="btn" href="/p/${p.id}/i/${j.id}/export.share.json${q ? `?${q}` : ''}">${c.l('Download the share report', 'Хуваалцах тайланг татах')}</a></p></section>
+${atLeast(p.role, 'admin') ? `<section class="card"><h2>${c.l('Private full report', 'Бүрэн дотоод тайлан')}</h2><p>${c.l('Everything in the report, including developer and buyer notes. For your own records; do not send it outside the workspace.', 'Тайлангийн бүх зүйл, хөгжүүлэгч ба худалдан авагчийн тэмдэглэл орно. Өөрийн бүртгэлд; энэ орчноос гадуур бүү илгээ.')}</p><p><a href="/p/${p.id}/i/${j.id}/export.private.json">${c.l('Download the private report', 'Дотоод тайланг татах')}</a></p></section>` : ''}`;
+    return html(page(c.l('Export or share', 'Экспорт, хуваалцах'), body, c.nav('home')));
+  } },
+  { method: 'GET', path: /^\/p\/([\w-]{16})\/i\/([\w-]{16})\/export\.share\.json$/, need: 'user', handler: (c) => {
+    const p = projectOf(c, c.params[0]!); const j = jobOf(c, p, c.params[1]!);
+    if (!j.report_json) throw new HttpError(404, 'The report is not ready.');
+    const out = shareExport(JSON.parse(j.report_json) as ReportModel, notesOf(c.db, j.id), includesOf(c.url.searchParams));
+    return { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="tengvori-share-report.json"' }, body: JSON.stringify(out, null, 1) } satisfies Reply;
+  } },
+  { method: 'GET', path: /^\/p\/([\w-]{16})\/i\/([\w-]{16})\/export\.private\.json$/, need: 'user', handler: (c) => {
+    const p = projectOf(c, c.params[0]!); const j = jobOf(c, p, c.params[1]!);
+    if (!atLeast(p.role, 'admin')) throw new HttpError(403, c.l('Only owners and admins can download the private report. Use the share report.', 'Дотоод тайланг зөвхөн эзэмшигч, админ татна. Хуваалцах тайланг ашиглана уу.'));
     if (!j.report_json) throw new HttpError(404, 'The report is not ready.');
     const r = JSON.parse(j.report_json) as ReportModel;
-    // share-safe: what was checked and found, and the decisions; never emails, user ids, credentials, paths or settings
-    const out = { exportedAt: now(), project: p.name, inspection: j.id, generatedAt: r.generatedAt, environment: r.environment, scopeOrigins: r.scopeOrigins, decision: r.decision.state,
+    // the workspace's own copy: still no account emails, user ids, credentials or server paths (those are not in the report)
+    const out = { kind: 'tengvori.private-report/1', exportedAt: now(), project: p.name, inspection: j.id, generatedAt: r.generatedAt, environment: r.environment, scopeOrigins: r.scopeOrigins, decision: r.decision.state,
       requirements: r.requirements.map((x) => ({ id: x.id, statement: x.statement, importance: x.importance, status: x.status, reason: x.reason })),
       findings: r.findings.map((f) => ({ id: f.id, title: f.title, severity: f.severity, status: f.status, expected: f.expected, observed: f.observed, where: f.where, evidence: f.evidence, steps: f.steps ?? [] })),
       history: notesOf(c.db, j.id).map((n) => ({ finding: n.finding_id, kind: n.kind, state: n.state, note: n.note, role: n.role, at: n.at })),
-      note: 'Responses and resolutions are records next to the report; they do not change any verdict. Final acceptance is the buyer\'s decision.' };
-    return { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="tengvori-${j.id}.json"` }, body: JSON.stringify(out, null, 1) } satisfies Reply;
+      note: 'PRIVATE: contains free text and notes. Responses and resolutions do not change any verdict. Final acceptance is the buyer\'s decision.' };
+    return { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="tengvori-private-${j.id}.json"` }, body: JSON.stringify(out, null, 1) } satisfies Reply;
   } },
 ];
+
+export const SHARE_PARTS = ['requirements', 'findings', 'locations', 'steps', 'site'] as const;
+export type SharePart = (typeof SHARE_PARTS)[number];
+export const includesOf = (q: URLSearchParams) => new Set(q.getAll('inc').filter((x): x is SharePart => (SHARE_PARTS as readonly string[]).includes(x)));
+
+/** The share report (run 4 P1): an allowlist. Statuses, importance, decisions and counts always; requirement wording,
+ *  finding text, page addresses (without parameters), steps and the site only when included, and then masked. Notes
+ *  (developer or buyer free text), people, internal ids, evidence references and settings never. */
+export function shareExport(r: ReportModel, notes: FindingNote[], inc: Set<SharePart>) {
+  const masked: Partial<Record<RedactionKind, number>> = {};
+  const m = (s: string | undefined) => { if (!s) return ''; const x = redactText(s); for (const [k, n] of Object.entries(x.hits)) masked[k as RedactionKind] = (masked[k as RedactionKind] ?? 0) + (n ?? 0); return x.text; };
+  const path = (w: string) => m(w.replace(/[?#].*$/, ''));
+  const reqRef = new Map(r.requirements.map((x, i) => [x.id, `R${i + 1}`])); const fRef = new Map(r.findings.map((f, i) => [f.id, `F${i + 1}`]));
+  const count = (xs: { status: string }[]) => xs.reduce<Record<string, number>>((a, x) => ({ ...a, [x.status]: (a[x.status] ?? 0) + 1 }), {});
+  return {
+    kind: 'tengvori.share-report/1', exportedOn: now().slice(0, 10), inspectedOn: r.generatedAt.slice(0, 10), environment: r.environment, decision: r.decision.state,
+    ...(inc.has('site') ? { site: r.scopeOrigins.map((o) => { try { return new URL(o).host; } catch { return ''; } }) } : {}),
+    summary: { requirements: count(r.requirements), findings: r.findings.length },
+    requirements: r.requirements.map((x) => ({ ref: reqRef.get(x.id)!, importance: x.importance, status: x.status, ...(inc.has('requirements') ? { statement: m(x.statement) } : {}), ...(inc.has('findings') && x.reason ? { reason: m(x.reason) } : {}) })),
+    findings: r.findings.map((f) => ({ ref: fRef.get(f.id)!, severity: f.severity, status: f.status,
+      ...(inc.has('findings') ? { title: m(f.title), expected: m(f.expected), observed: m(f.observed) } : {}),
+      ...(inc.has('locations') ? { where: path(f.where) } : {}), ...(inc.has('steps') ? { steps: (f.steps ?? []).map(m) } : {}) })),
+    // decisions: which state, by which party, on which day — never the note's text
+    decisions: notes.filter((n) => fRef.has(n.finding_id)).map((n) => ({ finding: fRef.get(n.finding_id)!, by: n.kind === 'developer_response' ? 'developer' : 'buyer', state: n.state, on: n.at.slice(0, 10) })),
+    included: SHARE_PARTS.filter((x) => inc.has(x)),
+    masked: { ...masked, total: Object.values(masked).reduce((a, b) => a + (b ?? 0), 0) },
+    notice: 'Shared summary of a Tengvori inspection. Included free text was masked automatically for contact details, secrets, identifiers and address parameters; masking cannot recognise every confidential detail. Notes are never included. Responses do not change verdicts; final acceptance is the buyer\'s decision.',
+  };
+}

@@ -61,11 +61,13 @@ test('findings: a developer response and a buyer decision are recorded with hist
   const after = (db.prepare('SELECT report_json FROM jobs WHERE id = ?').get(jid) as { report_json: string }).report_json;
   assert.equal(after, before, 'responses and decisions never change the stored report');
 
-  const ex = await fetch(`${base}/p/${pid}/i/${jid}/export.json`, { headers: { cookie: [...c.jar].map(([k, v]) => `${k}=${v}`).join('; ') } });
+  // run 4: the old export link opens the preview; the private report (owner) keeps the history with notes
+  assert.equal((await c.get(`/p/${pid}/i/${jid}/export.json`)).status, 303);
+  const ex = await fetch(`${base}/p/${pid}/i/${jid}/export.private.json`, { headers: { cookie: [...c.jar].map(([k, v]) => `${k}=${v}`).join('; ') } });
   const body = await ex.text(); const out = JSON.parse(body) as { history: { state: string; role: string }[]; findings: unknown[] };
   assert.equal(ex.status, 200); assert.match(ex.headers.get('content-disposition') ?? '', /attachment/);
   assert.deepEqual(out.history.map((x) => x.state), ['fixed_in_build', 'accepted_risk']); assert.equal(out.history[0]!.role, 'owner');
-  assert.doesNotMatch(body, /buyer\.r3@example\.test|"by_user"|password|evidence\/|\\\\|vault/i, 'no email, user id, secrets or paths');
+  assert.doesNotMatch(body, /buyer\.r3@example\.test|"by_user"|password|evidence\/|\\\\|vault/i, 'no account email, user id, secrets or paths');
 
   // side-by-side: a repeat of the same checks
   assert.equal((await c.post(`/p/${pid}/i/${jid}/retest`, { kind: 'repeat' })).status, 303);

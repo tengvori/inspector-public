@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { chromium, type APIResponse, type BrowserContext, type Locator as PwLocator, type Page, type Route } from 'playwright';
-import { evaluate, selectPath, CONFIRMATION_WORDING, DESTRUCTIVE, NOT_CONFIRMATION, PROOF_PATH, authorizeWrite, changesData, checkUrl, controlRequestProblem, grantedControl, proofProblem, requestMatches, stateChangingGet, type ControlGrant, digest, validateJson, validatePlan, type AccessObservation, type ApiCheck, type ApiObservation, type CaseObservation, type EvidenceObject, type InspectionPlan, type Locator, type Observations, type PageControl, type PageObservation, type RoleAccess, type ScopeGrant, type SignInObservation, type SourceObservation, type StepObservation, type TestCase } from '@tengvori/core';
+import { evaluate, selectPath, CONFIRMATION_WORDING, DESTRUCTIVE, DUPLICATE_WORDING, NOT_CONFIRMATION, PROOF_PATH, authorizeWrite, changesData, checkUrl, controlRequestProblem, grantedControl, proofProblem, requestMatches, stateChangingGet, type ControlGrant, digest, validateJson, validatePlan, type AccessObservation, type ApiCheck, type ApiObservation, type CaseObservation, type EvidenceObject, type InspectionPlan, type Locator, type Observations, type PageControl, type PageObservation, type RecordWatch, type RoleAccess, type ScopeGrant, type SignInObservation, type SourceObservation, type StepObservation, type TestCase } from '@tengvori/core';
 import { reviewSource } from './source.js';
 import { directFetch, proxyFetch, type FetchLike, type ProxyConfig } from './proxyfetch.js';
 import { blockSignature } from './broker.js';
@@ -120,6 +120,31 @@ const stemIn = (text: string, word: string) => { const w = word.toLowerCase().no
 const recordTokens = (s: string): string[] => [...(s.match(/\b\d{1,2}:\d{2}\b|\b\d+\b/g) ?? [])];
 const confirmsAction = (t: string) => { const l = t.toLowerCase(); return CONFIRMATION_WORDING.some((w) => l.includes(w)) && !NOT_CONFIRMATION.some((w) => l.includes(w)); };
 const refuses = (t: string) => { const l = t.toLowerCase(); return NOT_CONFIRMATION.some((w) => l.includes(w)); };
+/** A refusal that says the record is taken or repeated (run 4 P0); a generic error page never is one. */
+const refusesDuplicate = (t: string) => { const l = t.toLowerCase(); return DUPLICATE_WORDING.some((w) => l.includes(w)); };
+/** Why a data-changing request did not go through (run 4 P0): only a business answer (400/409/422) can be a refusal;
+ *  authentication, permission, rate limits, server and infrastructure errors and network failures never are. */
+type Failure = 'business' | 'auth' | 'permission' | 'rate_limit' | 'app_error' | 'infrastructure' | 'network' | 'other';
+const failureOf = (status: number | null): Failure => status === null ? 'network' : status === 401 ? 'auth' : status === 403 ? 'permission' : status === 429 ? 'rate_limit'
+  : status === 502 || status === 503 || status === 504 ? 'infrastructure' : status >= 500 ? 'app_error' : status === 400 || status === 409 || status === 422 ? 'business' : 'other';
+const FAILURE_TEXT: Record<Failure, string> = { business: 'a business answer', auth: 'an authentication failure', permission: 'a permission failure', rate_limit: 'rate limiting',
+  app_error: 'an application error', infrastructure: 'an infrastructure failure', network: 'a network failure (no answer)', other: 'an unexpected answer' };
+/** Records in a JSON answer (every object inside an array, depth ≤ 6, at most 5000) whose fields equal every identifying
+ *  value (trimmed, case-insensitive); their ids when the id field is present. */
+type RecordCount = { count: number; ids: string[] };
+export function matchRecords(body: unknown, w: RecordWatch): RecordCount {
+  const found: Record<string, unknown>[] = [];
+  const walk = (x: unknown, d: number) => {
+    if (d > 6 || found.length >= 5000 || !x || typeof x !== 'object') return;
+    if (Array.isArray(x)) { for (const e of x) { if (e && typeof e === 'object' && !Array.isArray(e)) found.push(e as Record<string, unknown>); walk(e, d + 1); } }
+    else for (const v of Object.values(x)) walk(v, d + 1);
+  };
+  walk(body, 0);
+  const norm = (v: unknown) => String(v ?? '').trim().toLowerCase();
+  const hits = found.filter((r) => Object.entries(w.match).every(([k, v]) => k in r && norm(r[k]) === norm(v)));
+  const idf = w.idField ?? 'id';
+  return { count: hits.length, ids: hits.map((r) => r[idf]).filter((v) => v !== undefined && v !== null).map((v) => String(v).slice(0, 60)) };
+}
 /** A short "label: value" display ("Status: Booked", "Төлөв: Захиалсан"): the state of a record, not a message about an action. */
 const statusLabel = (t: string) => /^[^\s:：]{1,24}(?:\s[^\s:：]{1,24}){0,2}\s*[:：]\s*\S{1,24}(?:\s\S{1,24}){0,2}$/u.test(t.trim());
 /** Everything new the page said after one action (message regions seen now or while it ran, text outside rows and lists,
@@ -575,7 +600,17 @@ export async function runJob(input: JobInput): Promise<Observations> {
     for (const c of plan.cases) {
       if (!live()) break;
       const first = await runCase(c, 1);
-      if (first && first.completed && first.assertions.some((a) => a.observed === false) && live()) await runCase(c, 2);
+      if (first && first.completed && first.assertions.some((a) => a.observed === false) && live()) {
+        // run 4 P0-B: a failed check is re-run to show it reproduces, but a case that changes data is repeated only after a
+        // verified reset of an approved test environment (reset answered 2xx AND the state check shows the approved seed);
+        // otherwise repeating it would book, order or cancel again. The first attempt's evidence stands on its own.
+        const sc = plan.state;
+        const verifiedReset = resettable && !!sc?.verifyPath && (!!sc.verifyExpect?.length || !!sc.verifyDigest);
+        if (changesData(c) && !verifiedReset) first.reproduction = resettable
+          ? 'not re-run: the case changes data and the approved reset has no seed check, so a second run could add records'
+          : 'not re-run: the case changes data and the environment has no approved, verified reset, so a second run would add records';
+        else await runCase(c, 2);
+      }
     }
     // clean-up: leave the test environment in its seeded state and verify it — also after a cancellation or a budget
     // stop; only a revoked or expired permission forbids it (then it is reported as not verified)
@@ -633,13 +668,29 @@ export async function runJob(input: JobInput): Promise<Observations> {
     const stateBefore = watchState ? await stateDigest() : null; const effectsBefore = sideEffects.length;
     const ctx = await newContext(c.role ? roleState.get(c.role) : undefined);
     // wording-free checks: the application's answer to each action, and the acted record's row before the first action
-    const wantsAnswer = c.assertions.some((a) => a.kind === 'confirmationShown' || a.kind === 'duplicateRefused'), wantsRows = c.assertions.some((a) => a.kind === 'rowChanged');
+    const wantsAnswer = c.assertions.some((a) => a.kind === 'confirmationShown' || a.kind === 'duplicateRefused' || a.kind === 'duplicateWarningShown'), wantsRows = c.assertions.some((a) => a.kind === 'rowChanged');
     if (wantsAnswer) await ctx.addInitScript(LIVE_WATCH);
     const page = await ctx.newPage();
     const accepted: { method: string; path: string; status: number }[] = []; const rejected: typeof accepted = [];
     page.on('response', (r) => { const q = r.request(); if (!SAFE_METHODS.has(q.method()) && sameOrigin(q.url())) (r.status() < 400 ? accepted : rejected).push({ method: q.method(), path: new URL(q.url()).pathname, status: r.status() }); });
     const rowBefore = new Map<string, string>();
-    const acts: { step: number; button: boolean; label: string; pre: ReturnType<typeof ANSWERS>; post: ReturnType<typeof ANSWERS>; live: Answer[]; from: number; refusedFrom: number }[] = [];
+    const acts: { step: number; button: boolean; label: string; pre: ReturnType<typeof ANSWERS>; post: ReturnType<typeof ANSWERS>; live: Answer[]; from: number; refusedFrom: number; failedFrom: number; rec?: RecordCount | null }[] = [];
+    // data-changing requests that got no answer at all (network interruption): never a refusal (run 4 P0)
+    const failedWrites: { method: string; path: string; error: string }[] = [];
+    page.on('requestfailed', (q) => { if (!SAFE_METHODS.has(q.method()) && sameOrigin(q.url())) failedWrites.push({ method: q.method(), path: new URL(q.url()).pathname, error: (q.failure()?.errorText ?? 'failed').slice(0, 80) }); });
+    const failedIn = (k: number) => failedWrites.slice(acts[k]!.failedFrom, acts[k + 1]?.failedFrom ?? failedWrites.length);
+    // the approved read-only record view (run 4 P0): counted before each press and after the case, in this session
+    const recWatch = c.assertions.find((a): a is Extract<typeof a, { kind: 'duplicateRefused' }> => a.kind === 'duplicateRefused' && !!a.records)?.records;
+    const readRecords = async (): Promise<RecordCount | null> => {
+      if (!recWatch) return null;
+      const url = new URL(recWatch.path, origin).href;
+      if (!checkUrl(grant, url, 'navigation').allowed || requests + 1 > grant.maxRequests) return null;
+      try {
+        requests++; const r = await ctx.request.get(url, { headers: { accept: 'application/json' }, timeout: 15_000, maxRedirects: 0 });
+        if (r.status() < 200 || r.status() >= 300) return null;
+        return matchRecords(JSON.parse((await r.text()).slice(0, 4 * 1024 * 1024)), recWatch);
+      } catch { return null; }
+    };
     const readLive = () => page.evaluate(() => (window as unknown as { __tvLive?: Answer[] }).__tvLive ?? []).catch(() => [] as Answer[]);
     const acceptedIn = (k: number) => accepted.slice(acts[k]!.from, acts[k + 1]?.from ?? accepted.length);
     const rejectedIn = (k: number) => rejected.slice(acts[k]!.refusedFrom, acts[k + 1]?.refusedFrom ?? rejected.length);
@@ -650,8 +701,8 @@ export async function runJob(input: JobInput): Promise<Observations> {
     page.on('response', (r) => { if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) lastStatus = r.status(); });
     const obs: CaseObservation = { caseId: c.id, attempt, completed: false, assertions: [], consoleErrors: errs, finalUrl: '', finalStatus: null, ...(isolated ? { isolated: true } : {}) };
     current = obs;
-    const check = async (a: TestCase['assertions'][number]): Promise<{ observed: boolean | null; detail: string }> => {
-      let observed: boolean | null = null; let detail = '';
+    const check = async (a: TestCase['assertions'][number]): Promise<{ observed: boolean | null; detail: string; basis?: 'records' }> => {
+      let observed: boolean | null = null; let detail = ''; let basis: 'records' | undefined;
       try {
         switch (a.kind) {
           case 'visible': observed = await loc(page, a.target).first().isVisible(); detail = observed ? 'shown' : 'not shown'; break;
@@ -685,18 +736,66 @@ export async function runJob(input: JobInput): Promise<Observations> {
             break;
           }
           case 'duplicateRefused': {
-            // the repeated action is the last button pressed; it must not go through (wording-free)
+            // run 4 P0: evidence, not an error code. The repeated action is the last button pressed, the first one before it.
             const pressed = acts.map((x, i) => (x.button ? i : -1)).filter((i) => i >= 0);
             if (pressed.length < 2) { observed = null; detail = 'the case did not repeat the action'; break; }
-            const k = pressed.at(-1)!; const act = acts[k]!; const ok = acceptedIn(k), no = rejectedIn(k);
+            const f = pressed.at(-2)!, k = pressed.at(-1)!; const act = acts[k]!; const ok = acceptedIn(k), no = rejectedIn(k), lost = failedIn(k);
             const later = k === acts.length - 1 && page.url() === act.post.url ? await readLive() : [];
             const said = newTexts(act.pre, act.post, [...act.live, ...later], act.label);
-            const refusal = said.find((x) => refuses(x.text)); const confirmed = answersOf(act.pre, act.post, [...act.live, ...later], act.label);
-            if (no.length && !ok.length) { observed = true; detail = `the repeated action was refused (${no[0]!.method} ${no[0]!.path} answered HTTP ${no[0]!.status})${refusal ? `: "${refusal.text}"` : ''}`; }
-            else if (refusal) { observed = true; detail = `the application refused the repeated action: "${refusal.text}" (${refusal.via})`; }
-            else if (ok.length && confirmed.length) { observed = false; detail = `the repeated action was accepted (${ok[0]!.method} ${ok[0]!.path} answered HTTP ${ok[0]!.status}) and confirmed again: "${confirmed[0]!.text}"`; }
-            else if (ok.length) { observed = null; detail = `the repeated action was accepted (${ok[0]!.method} ${ok[0]!.path} answered HTTP ${ok[0]!.status}) with no refusal and no confirmation; whether a duplicate exists needs a record check`; }
-            else { observed = null; detail = 'the repeated action sent no data change, so it cannot be told whether a duplicate is refused'; }
+            const dupText = said.find((x) => refusesDuplicate(x.text)); const confirmed = answersOf(act.pre, act.post, [...act.live, ...later], act.label);
+            // how the repeated request ended: answered (2xx/3xx), refused (4xx/5xx, classified) or no answer at all
+            const why = no.length ? failureOf(no[0]!.status) : lost.length && !ok.length ? 'network' as Failure : null;
+            const answer = no.length ? `${no[0]!.method} ${no[0]!.path} answered HTTP ${no[0]!.status} (${FAILURE_TEXT[why!]})` : lost.length && !ok.length ? `${lost[0]!.method} ${lost[0]!.path} got no answer (${lost[0]!.error})` : ok.length ? `${ok[0]!.method} ${ok[0]!.path} answered HTTP ${ok[0]!.status}` : 'no data change was sent';
+            const unrelated = why !== null && why !== 'business';
+            // the business records, when an approved read-only view exists: before the first press, before the repeat, and
+            // after it (read again for a write that lands late)
+            const r0 = acts[f]!.rec ?? null, r1 = act.rec ?? null;
+            let r2: RecordCount | null = null;
+            if (recWatch && r0 && r1) {
+              r2 = await readRecords();
+              for (const wait of [1000, 2500]) { if (!r2 || r2.count > r1.count) break; await page.waitForTimeout(wait); const again = await readRecords(); if (again) r2 = again.count > r2.count ? again : r2; }
+            }
+            const counts = r0 && r1 && r2 ? `matching records ${r0.count} before the first action, ${r1.count} after it, ${r2.count} after the repeat` : '';
+            if (r0 && r1 && r2) {
+              basis = 'records';
+              const firstNew = r1.ids.filter((x) => !r0.ids.includes(x)), secondNew = r2.ids.filter((x) => !r1.ids.includes(x));
+              if (r1.count <= r0.count) { observed = null; detail = `the first action created no matching record (${counts}), so there was nothing to duplicate: the check has no valid starting point`; break; }
+              if (r2.count > r1.count) { observed = false; detail = `a second matching record exists after the repeated action (${counts}${firstNew.length && secondNew.length ? `; record ${firstNew[0]} then ${secondNew[0]}` : ''}) although ${answer}`; break; }
+              if (unrelated) { observed = null; detail = `no second record (${counts}), but the repeated action failed for an unrelated reason: ${answer}; that does not show the duplicate rule`; break; }
+              if (no.length) { observed = true; detail = `the repeated action was refused (${answer})${dupText ? `: "${dupText.text}"` : ''} and no second record exists (${counts})`; break; }
+              if (ok.length) { observed = true; detail = `the repeated action was accepted without creating a second record (${counts}): handled as the same booking${dupText ? `, "${dupText.text}"` : ''}`; break; }
+              observed = null; detail = `${answer}; ${counts}`; break;
+            }
+            // without a readable record list nothing shows that a second record was prevented (run 4 P0-A): a warning on the
+            // page, an error code or a refusal message is never proof. Only a repeat that was accepted and confirmed again fails.
+            const fOk = acceptedIn(f), fNo = rejectedIn(f);
+            if (!fOk.length) { observed = null; detail = fNo.length ? `the first action did not go through (${fNo[0]!.method} ${fNo[0]!.path} answered HTTP ${fNo[0]!.status}), so the repeat cannot show duplicate prevention` : 'the first action sent no accepted data change, so the repeat cannot show duplicate prevention'; break; }
+            const how = recWatch ? 'the approved record list could not be read, so' : 'no record list was approved for this check, so';
+            if (unrelated) { observed = null; detail = `the repeated action failed for an unrelated reason: ${answer}; ${how} whether a second record was created is unknown`; break; }
+            if (ok.length && confirmed.length && !dupText) {
+              // the same reference confirmed again may be idempotent handling of the same booking: not a defect on its own
+              const firstSaid = answersOf(acts[f]!.pre, acts[f]!.post, acts[f]!.live, acts[f]!.label).map((x) => x.text).join(' ');
+              const refs = recordTokens(confirmed[0]!.text).filter((x) => !x.includes(':'));
+              if (refs.length && refs.every((x) => recordTokens(firstSaid).includes(x))) { observed = null; detail = `the repeated action was accepted (${answer}) and the same reference was confirmed again ("${confirmed[0]!.text}"): this may be the same booking handled once (idempotent); ${how} it is not decided`; break; }
+              observed = false; detail = `the repeated action was accepted (${answer}) and confirmed again: "${confirmed[0]!.text}"`; break;
+            }
+            observed = null;
+            detail = dupText ? `the application showed a duplicate warning ("${dupText.text}", ${dupText.via}; ${answer}), but a warning does not show that no second record was created; ${how} duplicate prevention is not verified`
+              : `${answer}; ${how} whether a second record was created is unknown`;
+            break;
+          }
+          case 'duplicateWarningShown': {
+            // run 4 P0-A: only the warning itself — a new message after the repeat that says the record is already taken
+            const pressed = acts.map((x, i) => (x.button ? i : -1)).filter((i) => i >= 0);
+            if (pressed.length < 2) { observed = null; detail = 'the case did not repeat the action'; break; }
+            const f = pressed.at(-2)!, k = pressed.at(-1)!; const act = acts[k]!;
+            if (!acceptedIn(f).length) { observed = null; detail = 'the first action did not go through, so there was nothing to warn about'; break; }
+            const later = k === acts.length - 1 && page.url() === act.post.url ? await readLive() : [];
+            const said = newTexts(act.pre, act.post, [...act.live, ...later], act.label);
+            const dupText = said.find((x) => refusesDuplicate(x.text)); const confirmed = answersOf(act.pre, act.post, [...act.live, ...later], act.label);
+            if (dupText) { observed = true; detail = `after the repeat the application warned: "${dupText.text}" (${dupText.via}); this is the warning only, not proof that a second record was prevented`; break; }
+            if (confirmed.length) { observed = false; detail = `after the repeat the application confirmed again ("${confirmed[0]!.text}") instead of warning`; break; }
+            observed = null; detail = 'no new message after the repeat says it is already taken; a person should look at the evidence';
             break;
           }
           case 'rowChanged': {
@@ -716,7 +815,7 @@ export async function runJob(input: JobInput): Promise<Observations> {
           }
         }
       } catch (e) { observed = null; detail = (e as Error).message.split('\n')[0]!.slice(0, 200); }
-      return { observed, detail };
+      return { observed, detail, ...(basis ? { basis } : {}) };
     };
     try {
       // verify the starting state before acting: a miss is a state problem, not a finding about the software
@@ -737,7 +836,8 @@ export async function runJob(input: JobInput): Promise<Observations> {
           const at = new Date().toISOString();
           if (wantsRows && (s.op === 'click' || s.op === 'fill' || s.op === 'select'))
             for (const a of c.assertions) if (a.kind === 'rowChanged' && !rowBefore.has(a.row)) rowBefore.set(a.row, await page.evaluate(ROW_TEXT, a.row).catch(() => ''));
-          const pre = wantsAnswer && s.op === 'click' ? await page.evaluate(ANSWERS, ANSWER_SEL).catch(() => null) : null; const from = accepted.length, refusedFrom = rejected.length, blockedFrom = writesBlocked.length;
+          const pre = wantsAnswer && s.op === 'click' ? await page.evaluate(ANSWERS, ANSWER_SEL).catch(() => null) : null; const from = accepted.length, refusedFrom = rejected.length, failedFrom = failedWrites.length, blockedFrom = writesBlocked.length;
+          const rec = recWatch && s.op === 'click' ? await readRecords() : undefined;
           if (pre) await page.evaluate(() => { (window as unknown as { __tvLive?: unknown[] }).__tvLive = []; }).catch(() => null);
           try {
             switch (s.op) {
@@ -785,7 +885,7 @@ export async function runJob(input: JobInput): Promise<Observations> {
               // an answer may arrive after the page loaded (a request the click started): wait briefly for the network
               await page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => null);
               const post = await page.evaluate(ANSWERS, ANSWER_SEL).catch(() => null);
-              if (post) acts.push({ step: i, button: 'role' in s.target && s.target.role === 'button', label: 'role' in s.target ? s.target.name : 'label' in s.target ? s.target.label : 'text' in s.target ? s.target.text : '', pre, post, live: await readLive(), from, refusedFrom });
+              if (post) acts.push({ step: i, button: 'role' in s.target && s.target.role === 'button', label: 'role' in s.target ? s.target.name : 'label' in s.target ? s.target.label : 'text' in s.target ? s.target.text : '', pre, post, live: await readLive(), from, refusedFrom, failedFrom, ...(rec !== undefined ? { rec } : {}) });
             }
             stepObs.push({ caseId: c.id, attempt, stepIndex: i, op: s.op, ok: true, detail: s.op === 'fill' ? `filled synthetic value ${s.value.synthetic}` : s.op, url: page.url(), at });
           } catch (e) {
@@ -798,8 +898,8 @@ export async function runJob(input: JobInput): Promise<Observations> {
       obs.completed = true;
       const ev = await shoot(page, `${c.id}-final`).catch(() => undefined);
       for (const [i, a] of c.assertions.entries()) {
-        const { observed, detail } = await check(a);
-        obs.assertions.push({ index: i, observed, detail, ...(ev ? { evidence: ev } : {}) });
+        const { observed, detail, basis } = await check(a);
+        obs.assertions.push({ index: i, observed, detail, ...(ev ? { evidence: ev } : {}), ...(basis ? { basis } : {}) });
       }
       // what the final page said, for every result: a pass, a failure and an assumption-based outcome all need it for
       // review (bounded; redacted with everything else before it leaves the worker)

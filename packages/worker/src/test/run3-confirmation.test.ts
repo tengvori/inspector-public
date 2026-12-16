@@ -112,22 +112,26 @@ test('an accepted booking with nothing new to read fails', async () => {
 });
 
 // duplicate prevention without known refusal wording (closes the run 2 gap in the guided path)
-const dup = async (path: string) => {
+const dup = async (path: string, tpl = 'duplicate_prevention') => {
   await fetch(origin + '/__reset', { method: 'POST' });
-  const k = compileTemplate('duplicate_prevention', { path: `/form${path}`, button: 'Book 09:00' }, 'C', 'R1', {});
-  assert.deepEqual(k.assertions, [{ kind: 'duplicateRefused' }]);
+  const k = compileTemplate(tpl, { path: `/form${path}`, button: 'Book 09:00' }, 'C', 'R1', {});
+  assert.deepEqual(k.assertions, [{ kind: tpl === 'duplicate_prevention' ? 'duplicateRefused' : 'duplicateWarningShown' }]);
   const p = plan([k]); const o = await runJob({ grant: grant([path]), plan: p, startUrl: origin + '/', evidenceDir: join(dir, String(++n)) });
   return o.cases[0]!.assertions[0]!;
 };
 
-test('duplicateRefused: the second booking refused by the server (409) is shown', async () => {
+// run 4 P0-A: a refusal on the page is a WARNING; without a record list it does not show that no second record exists
+test('duplicate prevention without a record list: the 409 refusal is a warning only, undecided; the warning check passes', async () => {
   const r = await dup('/dup-409');
-  assert.equal(r.observed, true); assert.match(r.detail, /repeated action was refused .*HTTP 409/);
+  assert.equal(r.observed, null); assert.match(r.detail, /duplicate warning \("This time is already taken".*HTTP 409 \(a business answer\).*duplicate prevention is not verified/);
+  const w = await dup('/dup-409', 'duplicate_warning');
+  assert.equal(w.observed, true); assert.match(w.detail, /warning only, not proof/);
 });
 
-test('duplicateRefused: a Mongolian refusal answered with HTTP 200 is a refusal, not a confirmation', async () => {
+test('a Mongolian refusal answered with HTTP 200 is a warning, not a confirmation (and not proof of prevention)', async () => {
   const r = await dup('/dup-mn');
-  assert.equal(r.observed, true); assert.match(r.detail, /аль хэдийн/);
+  assert.equal(r.observed, null); assert.match(r.detail, /аль хэдийн/);
+  assert.equal((await dup('/dup-mn', 'duplicate_warning')).observed, true);
 });
 
 test('duplicateRefused: a second booking that is accepted and confirmed again fails', async () => {

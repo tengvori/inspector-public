@@ -8,6 +8,7 @@ export * from './api.js';
 export * from './catalog.js';
 export * from './source.js';
 export * from './promises.js';
+export * from './redact.js';
 export * from './oracle.js';
 export * from './obligations.js';
 export * from './state.js';

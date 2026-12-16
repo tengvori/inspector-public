@@ -23,12 +23,15 @@ const status = (v: ReturnType<typeof verify>, id: string) => v.requirements.find
 test('v1: seeded defects are found with evidence; nothing unverified is counted as passed', async () => {
   const obs = await runJob({ grant: grantFor(v1.origin), plan: PLAN, startUrl: v1.origin + '/', evidenceDir: join(dir, 'v1') });
   const v = verify(PLAN, obs);
-  assert.equal(status(v, 'R1'), 'FAIL');            // double booking allowed (reproduced on re-run)
+  assert.equal(status(v, 'R1'), 'FAIL');            // double booking allowed
   assert.equal(status(v, 'R2'), 'PASS');
   assert.equal(status(v, 'R3'), 'PASS');
   assert.equal(status(v, 'R4'), 'MANUAL_REQUIRED');
   assert.equal(status(v, 'R5'), 'BLOCKED_ACCESS');
-  assert.equal(obs.cases.filter((c) => c.caseId === 'C1').length, 2, 'failure re-run');
+  // run 4 P0-B: the booking case changes data and this fixture has no verified reset, so it is not booked again to
+  // reproduce the failure; the report says why
+  const c1 = obs.cases.filter((c) => c.caseId === 'C1');
+  assert.equal(c1.length, 1, 'no automatic re-booking'); assert.match(c1[0]!.reproduction ?? '', /not re-run: the case changes data/);
   const ids = v.findings.map((f) => f.id);
   assert.ok(ids.some((i) => i === 'W-HTTP-/team'), 'broken link to /team');
   assert.ok(ids.some((i) => i.startsWith('W-JS-/services')), 'JavaScript error on /services');

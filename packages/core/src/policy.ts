@@ -99,7 +99,16 @@ function checkAssertion(a: Assertion, where: string) {
     case 'textPresent': case 'textAbsent': if (!a.text || a.text.length > MAX_TEXT) throw new PolicyError(`${where}: bad text`); return;
     case 'textInRow': if (!a.text || !a.row || a.text.length > MAX_TEXT || a.row.length > MAX_TEXT) throw new PolicyError(`${where}: bad row check`); return;
     case 'urlPath': if (!/^\/\S{0,300}$/.test(a.equals)) throw new PolicyError(`${where}: bad path`); return;
-    case 'httpOk': case 'noConsoleErrors': case 'confirmationShown': case 'duplicateRefused': return;
+    case 'httpOk': case 'noConsoleErrors': case 'confirmationShown': case 'duplicateWarningShown': return;
+    case 'duplicateRefused': {
+      const r = a.records; if (!r) return;
+      // a read-only record view: a same-origin path, a few short identifying values, nothing else
+      if (typeof r.path !== 'string' || !/^\/[^\s]{0,200}$/.test(r.path)) throw new PolicyError(`${where}: the record check must be a same-origin path`);
+      const m = Object.entries(r.match ?? {});
+      if (!m.length || m.length > 8 || m.some(([k, v]) => !/^[\w.-]{1,40}$/.test(k) || typeof v !== 'string' || !v || v.length > MAX_TEXT)) throw new PolicyError(`${where}: the record check needs 1 to 8 short identifying values`);
+      if (r.idField !== undefined && !/^[\w.-]{1,40}$/.test(r.idField)) throw new PolicyError(`${where}: bad record id field`);
+      return;
+    }
     case 'rowChanged': if (!a.row || a.row.length > MAX_TEXT || (a.toState && (!Array.isArray(a.toState) || a.toState.length > 8 || a.toState.some((w) => typeof w !== 'string' || !w || w.length > 40)))) throw new PolicyError(`${where}: bad row check`); return;
     default: throw new PolicyError(`${where}: unknown assertion ${(a as { kind: string }).kind}`);
   }

@@ -102,14 +102,31 @@ export type Assertion =
    *  already there is no confirmation (run 3: needs a person instead of passing). Fails only when the action was accepted
    *  and nothing answered it */
   | { kind: 'confirmationShown' }
-  /** the case repeats an action; the last attempt must not go through: refused by the server (4xx) or answered with a
-   *  refusal. Wording-free. Fails when the repeated action was accepted and confirmed again */
-  | { kind: 'duplicateRefused' }
+  /** the case repeats an action; the last attempt must not create a second record (run 4 P0: evidence, not an error code).
+   *  It is decided ONLY by the approved read-only record list (`records`), counted before the first action, before the
+   *  repeat and after it (re-read for delayed writes): a second matching record FAILS whatever the answer was; no second
+   *  record passes only with a business refusal or an idempotent acceptance. Without a readable record list it is never
+   *  PASS (run 4 P0-A: a warning on the page is not proof): INCONCLUSIVE, or FAIL when the repeat is accepted and
+   *  confirmed again. Authentication, permission, rate-limit, server and network failures are never a refusal, and a
+   *  first action that did not succeed leaves no valid prerequisite */
+  | { kind: 'duplicateRefused'; records?: RecordWatch }
+  /** run 4 P0-A: only that the application WARNED about the repeat (a new message saying the record is already taken),
+   *  for a requirement about the warning itself. It never shows that a second record was prevented */
+  | { kind: 'duplicateWarningShown' }
   /** the row, list item or card that mentions `row` reads differently after the case's actions than before them, and
    *  (with `toState`) now shows one of the requirement's own words for the promised state that it did not show before.
    *  Fails when a data change was accepted and the row reads exactly as before; a change to some other state is no proof
    *  either way (unconfirmed) */
   | { kind: 'rowChanged'; row: string; toState?: string[] };
+
+/** An approved read-only view of business records in a test environment (same-origin GET answering JSON) and the field
+ *  values that identify the acted record (entity, date, time, resource, owner): records matching every value are counted. */
+export interface RecordWatch {
+  path: string;
+  match: Record<string, string>;
+  /** the field that names a record (default "id") */
+  idField?: string;
+}
 
 export interface Requirement {
   id: string; statement: string; importance: Importance;
@@ -268,7 +285,11 @@ export interface StepObservation {
 }
 export interface CaseObservation {
   caseId: string; attempt: number; completed: boolean; error?: string;
-  assertions: { index: number; observed: boolean | null; detail: string; evidence?: string }[];
+  /** run 4 P0-B: why a failed check was not run a second time (a data-changing case without a verified reset) */
+  reproduction?: string;
+  /** basis 'records': decided by counting business records through an approved read-only view (run 4), so the page the
+   *  steps ended on (an error page) does not weaken it */
+  assertions: { index: number; observed: boolean | null; detail: string; evidence?: string; basis?: 'records' }[];
   consoleErrors: string[]; finalUrl: string; finalStatus: number | null;
   /** visible text of the final page when an assertion did not hold (bounded), for the evidence review */
   pageText?: string;

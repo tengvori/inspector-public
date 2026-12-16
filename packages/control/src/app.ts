@@ -382,7 +382,7 @@ ${can ? '' : `<p class="notice">${!c.user!.verified ? c.l('Confirm your email ad
     const ev = j.evidence_json ? JSON.parse(j.evidence_json) as { id: string; file: string; omitted?: boolean; gap?: string }[] : [];
     const lang = reportLang(c);
     // phase 4.7 (run 3): responses and decisions, the side-by-side retest and the share-safe export, from the report
-    const links = `<p class="links"><a href="/p/${p.id}/i/${j.id}/findings">${lang === 'mn' ? 'Олдвор, хариу, шийдвэр' : 'Findings, responses and decisions'}</a> · <a href="/p/${p.id}/i/${j.id}/compare">${lang === 'mn' ? 'Өмнөх шалгалттай харьцуулах' : 'Compare with the earlier run'}</a> · <a href="/p/${p.id}/i/${j.id}/export.json">${lang === 'mn' ? 'Хуваалцахад аюулгүй экспорт' : 'Share-safe export'}</a></p>`;
+    const links = `<p class="links"><a href="/p/${p.id}/i/${j.id}/findings">${lang === 'mn' ? 'Олдвор, хариу, шийдвэр' : 'Findings, responses and decisions'}</a> · <a href="/p/${p.id}/i/${j.id}/compare">${lang === 'mn' ? 'Өмнөх шалгалттай харьцуулах' : 'Compare with the earlier run'}</a> · <a href="/p/${p.id}/i/${j.id}/export">${lang === 'mn' ? 'Экспорт, хуваалцах' : 'Export or share'}</a></p>`;
     const out = renderReportHtml(withCorrections(c.db, j.id, JSON.parse(j.report_json) as ReportModel), (id) => { const i = ev.findIndex((x) => x.id === id); return i >= 0 ? `/p/${p.id}/i/${j.id}/ev/${i + 1}` : null; }, { cssHref: `/static/report.css?v=${REPORT_V}`, lang });
     // screenshots not kept at capture because the inspection's evidence allowance was full (phase 2.7, C24): said at the top
     const omitted = ev.filter((x) => x.omitted).length;

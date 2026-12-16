@@ -2,10 +2,10 @@
 // prepare additional checks. A template is a small form in plain words; it compiles to an ordinary TestCase in the
 // closed vocabulary, which then passes the same policy, executor, write authorisation and verifier as every other check.
 // No script, selector or network operation can be written through a template. Templates are generic (no domain logic).
-import type { Assertion, Locator, TestCase } from './types.js';
+import type { Assertion, Locator, RecordWatch, TestCase } from './types.js';
 
 export type TemplateId = 'page_available' | 'navigation' | 'visible_content' | 'required_field' | 'input_boundary' | 'role_access' | 'access_refused'
-  | 'expected_value' | 'confirmation' | 'persisted_state' | 'status_transition' | 'record_check' | 'duplicate_prevention';
+  | 'expected_value' | 'confirmation' | 'persisted_state' | 'status_transition' | 'record_check' | 'duplicate_prevention' | 'duplicate_warning';
 
 export interface TemplateField { name: string; label: { en: string; mn: string }; kind: 'path' | 'text' | 'button' | 'link' | 'field' | 'synthetic' | 'role' | 'words'; optional?: boolean }
 export interface Template { id: TemplateId; title: { en: string; mn: string }; explain: { en: string; mn: string }; changesData: boolean; fields: TemplateField[] }
@@ -38,13 +38,18 @@ export const TEMPLATES: Template[] = [
     fields: [PAGE, f('button', 'button', 'Action button text', 'Үйлдлийн товч'), f('row', 'text', 'Record', 'Бичлэг'), f('state', 'words', 'Requirement\'s word(s) for the new state', 'Шинэ төлөвийн үг(с)'), ROLE] },
   { id: 'record_check', changesData: false, title: { en: 'Record shows a detail', mn: 'Бичлэгт мэдээлэл харагдана' }, explain: { en: 'The row or card of one record shows the promised detail.', mn: 'Нэг бичлэгийн мөрөнд амласан мэдээлэл харагдана.' },
     fields: [PAGE, f('row', 'text', 'Record', 'Бичлэг'), f('text', 'text', 'Detail it shows', 'Харагдах мэдээлэл'), ROLE] },
-  { id: 'duplicate_prevention', changesData: true, title: { en: 'Duplicates are refused', mn: 'Давхардлыг хориглоно' }, explain: { en: 'Doing the same action twice is refused the second time (approved test environments only).', mn: 'Ижил үйлдлийг хоёр дахь удаа хийхэд татгалзана (зөвхөн батлагдсан тест орчинд).' },
-    fields: [PAGE, f('button', 'button', 'Action button text', 'Үйлдлийн товч'), f('text', 'text', 'Refusal message (optional: without it the second attempt must simply not go through)', 'Татгалзах мессеж (сонголтоор: байхгүй бол хоёр дахь оролдлого зүгээр л амжилтгүй байх ёстой)', true), ROLE] },
+  { id: 'duplicate_prevention', changesData: true, title: { en: 'Duplicates are refused', mn: 'Давхардлыг хориглоно' }, explain: { en: 'Doing the same action twice does not create a second record. Decided only by counting the records in an approved read-only list; without the list the result stays undecided, because a warning on the page does not prove it (approved test environments only).', mn: 'Ижил үйлдлийг хоёр удаа хийхэд хоёр дахь бүртгэл үүсэхгүй. Зөвхөн батлагдсан, зөвхөн унших бүртгэлийн жагсаалтыг тоолж шийднэ; жагсаалтгүй бол хуудсан дээрх анхааруулга үүнийг батлахгүй тул шийдэгдээгүй хэвээр үлдэнэ (зөвхөн батлагдсан тест орчинд).' },
+    fields: [PAGE, f('button', 'button', 'Action button text', 'Үйлдлийн товч'), f('text', 'text', 'Refusal message (optional: without it the second attempt must simply not go through)', 'Татгалзах мессеж (сонголтоор: байхгүй бол хоёр дахь оролдлого зүгээр л амжилтгүй байх ёстой)', true), ROLE,
+      // run 4 P0: the strongest evidence is the records themselves, read through an approved read-only JSON view
+      f('recordsPath', 'path', 'Record list to count (needed for a result): a read-only JSON address of the test environment, for example /api/bookings', 'Тоолох бүртгэлийн жагсаалт (үр дүнд хэрэгтэй): тест орчны зөвхөн унших JSON хаяг, жишээ нь /api/bookings', true),
+      f('recordsMatch', 'words', 'Which record (with the list): field = value pairs that identify it, separated by ; (for example slot = 09:00; room = B)', 'Аль бүртгэл (жагсаалттай хамт): түүнийг тодорхойлох талбар = утга, ;-ээр тусгаарлана (жишээ нь slot = 09:00; room = B)', true)] },
+  { id: 'duplicate_warning', changesData: true, title: { en: 'A duplicate warning is shown', mn: 'Давхардлын анхааруулга харагдана' }, explain: { en: 'Doing the same action twice shows a message that it is already taken. This checks the message only, not that a second record was prevented (approved test environments only).', mn: 'Ижил үйлдлийг хоёр удаа хийхэд аль хэдийн байгаа гэсэн мэдэгдэл харагдана. Зөвхөн мэдэгдлийг шалгана, хоёр дахь бүртгэл үүсээгүйг батлахгүй (зөвхөн батлагдсан тест орчинд).' },
+    fields: [PAGE, f('button', 'button', 'Action button text', 'Үйлдлийн товч'), f('text', 'text', 'Warning message (optional: without it any new message saying it is already taken counts)', 'Анхааруулах мессеж (сонголтоор: байхгүй бол аль хэдийн байгаа гэсэн дурын шинэ мессеж тооцогдоно)', true), ROLE] },
 ];
 // a real form has more than one field (phase 4.2): the action templates take every field to fill before the button,
 // as "Label = value" pairs; a value that names an approved test value is typed, any other value is an option to choose
 const FILLS = f('fills', 'words', 'Fields to fill before the button (optional): Label = approved test value or option to choose, separated by ;', 'Товчноос өмнө бөглөх талбар (сонголтоор): Шошго = батлагдсан тест утга эсвэл сонголт, ;-ээр тусгаарлана', true);
-for (const t of TEMPLATES) if (['confirmation', 'duplicate_prevention', 'persisted_state', 'status_transition'].includes(t.id)) t.fields.splice(1, 0, FILLS);
+for (const t of TEMPLATES) if (['confirmation', 'duplicate_prevention', 'duplicate_warning', 'persisted_state', 'status_transition'].includes(t.id)) t.fields.splice(1, 0, FILLS);
 export const template = (id: string) => TEMPLATES.find((t) => t.id === id);
 /** "Full name = patientName; Time = 09:00" → fill and select steps. Malformed pairs are refused with a plain reason. */
 function fillSteps(spec: string, syntheticValues: Record<string, string>): TestCase['steps'] {
@@ -55,6 +60,15 @@ function fillSteps(spec: string, syntheticValues: Record<string, string>): TestC
     out.push(value in syntheticValues ? { op: 'fill', target: { label }, value: { synthetic: value } } : { op: 'select', target: { label }, option: value });
   }
   return out;
+}
+
+/** "slot = 09:00; room = B" with a record list address → the record view to count (run 4 P0). Both or neither. */
+function recordWatch(path: string, match: string): RecordWatch | undefined {
+  if (!path && !match) return undefined;
+  if (!path || !match) throw new Error('the record list and which record go together: give both or neither');
+  const pairs = match.split(';').map((x) => x.trim()).filter(Boolean).map((x) => { const i = x.indexOf('='); if (i < 1) throw new Error(`"${x}" is not field = value`); return [x.slice(0, i).trim(), x.slice(i + 1).trim()] as const; });
+  if (!pairs.length || pairs.length > 8 || pairs.some(([k, v]) => !/^[\w.-]{1,40}$/.test(k) || !v)) throw new Error('which record: 1 to 8 pairs of a field name and a value');
+  return { path, match: Object.fromEntries(pairs) };
 }
 
 /** Compile a filled template to a test case. Throws with a plain reason for a missing or malformed value. The case
@@ -87,7 +101,14 @@ export function compileTemplate(id: string, v: Record<string, string>, caseId: s
     case 'persisted_state': steps = [nav, ...fills, press, nav]; assertions = [{ kind: 'rowChanged', row: g('row'), toState: words }]; break;
     case 'status_transition': steps = [nav, ...fills, press]; assertions = [{ kind: 'rowChanged', row: g('row'), toState: words }]; break;
     case 'record_check': assertions = [{ kind: 'textInRow', row: g('row'), text: g('text') }]; break;
-    case 'duplicate_prevention': steps = [nav, ...fills, press, nav, ...fills, press]; assertions = g('text') ? [{ kind: 'textPresent', text: g('text') }] : [{ kind: 'duplicateRefused' }]; break;
+    case 'duplicate_prevention': {
+      // a refusal message alone never decides it (run 4 P0): the duplicate check always runs, with the records when given
+      steps = [nav, ...fills, press, nav, ...fills, press];
+      const records = recordWatch(g('recordsPath'), g('recordsMatch'));
+      assertions = [...(g('text') ? [{ kind: 'textPresent' as const, text: g('text') }] : []), records ? { kind: 'duplicateRefused', records } : { kind: 'duplicateRefused' }];
+      break;
+    }
+    case 'duplicate_warning': steps = [nav, ...fills, press, nav, ...fills, press]; assertions = [{ kind: 'duplicateWarningShown' }, ...(g('text') ? [{ kind: 'textPresent' as const, text: g('text') }] : [])]; break;
   }
   if ((t.id === 'persisted_state' || t.id === 'status_transition') && !words.length) throw new Error('"the new state" needs at least one word from the requirement');
   return { id: caseId, requirementIds: [requirementId], title: `${t.title.en}: ${Object.values(v).filter(Boolean).join(' · ').slice(0, 100)}`, ...(g('role') ? { role: g('role') } : {}), steps, assertions,

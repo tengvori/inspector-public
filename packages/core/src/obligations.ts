@@ -228,6 +228,8 @@ export function linkPlausible(o: Obligation, c: TestCase, i: number, expected?: 
   // run 3: a repeated action that does not go through shows only a promise that a duplicate is refused
   if (a.kind === 'duplicateRefused') return (o.kind === 'refusal' || o.kind === 'outcome') && promiseWords(o).some((w) => /^(duplic|twice|again|double|same|давхар|дахин|хоёр)/.test(w)) && changing(c).length >= 2
     ? { ok: true, why: 'repeats the action and checks that the second attempt does not go through' } : { ok: false, why: 'a refused repeat shows only a promise that duplicates are refused, and only when the case repeats the action' };
+  if (a.kind === 'duplicateWarningShown') return (o.kind === 'refusal' || o.kind === 'visible' || o.kind === 'outcome') && promiseWords(o).some((w) => /^(warn|messag|notif|alert|already|taken|анхаар|мэдэгд|аль)/.test(w)) && changing(c).length >= 2
+    ? { ok: true, why: 'repeats the action and checks that a duplicate warning is shown' } : { ok: false, why: 'a duplicate warning shows only a promised warning message, never that a second record was prevented' };
   if (a.kind === 'rowChanged') {
     if (confirms(o) || !['outcome', 'visible', 'persisted'].includes(o.kind)) return { ok: false, why: 'a changed row shows what happened to a record, not this promise' };
     const pressed = changing(c).some(({ s }) => s.op === 'click' && locName(s.target).toLowerCase().includes(a.row.toLowerCase()));
