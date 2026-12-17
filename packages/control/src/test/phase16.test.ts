@@ -155,7 +155,8 @@ test('HTTP: below the minimum coverage a paid inspection does not start; at the 
   await c.get(`/p/${pid}/review`); assert.equal((await c.post(`/p/${pid}/start`, { ack: '1' })).status, 409);
   setSetting(db, 'billing_min_coverage_pct', '20', 'founder');
   await c.get(`/p/${pid}/review`); assert.equal((await c.post(`/p/${pid}/start`, {})).status, 409, 'partial coverage still needs confirmation');
-  await c.get(`/p/${pid}/review`); assert.equal((await c.post(`/p/${pid}/start`, { ack: '1' })).status, 303);
+  const terms = ((await c.get(`/p/${pid}/run`)).body.match(/name="terms" value="([^"]+)"/) ?? [])[1] ?? '';   // the confirmed terms (run 4 P0)
+  assert.equal((await c.post(`/p/${pid}/start`, { ack: '1', terms })).status, 303);
   setSetting(db, 'billing_min_coverage_pct', '25', 'founder');
 });
 

@@ -5,6 +5,7 @@
 // to a commit; installation tokens are minted per job, narrowed to those repository ids and read access, and handed
 // only to the job's worker. Permissions are reconciled before every job (no webhook), so revocation takes effect at
 // the next job.
+import { consentAside, withConsent } from './wizard.js';
 import { revoke } from './retention.js';
 import { recordLedger, type LedgerCfg } from './ledger.js';
 import { createHmac, createSign, timingSafeEqual } from 'node:crypto';
@@ -203,8 +204,10 @@ ${can ? post(`/p/${p.id}/source/select`, c.token, `<fieldset class="choices"><le
 ${can ? post(`/p/${p.id}/source/deployed`, c.token, `${field(c.l('Deployed commit (as declared by the developer)', 'Ажиллаж буй commit (хөгжүүлэгчийн мэдэгдсэнээр)'), 'commit', { value: l.deployed_commit ?? '', max: 40, placeholder: 'e.g. 3f2c1ab' })}${button(c.l('Save', 'Хадгалах'), 'btn small ghost')}`) : ''}
 ${can ? post(`/p/${p.id}/source/disconnect`, c.token, button(c.l('Disconnect GitHub', 'GitHub салгах'), 'btn small ghost'), 'inline') : ''}`;
     }
-    return html(page(c.l('Source code', 'Эх код'), `<div class="pagehead"><div><p class="eyebrow">${h(p.name)}</p><h1>${c.l('Review the source code.', 'Эх кодыг шалгах.')}</h1><p class="lead">${c.l('Tengvori reads the code at an exact commit and checks for committed secrets, environment files, automated tests, locked dependencies and setup instructions. It never runs, installs or builds the code, and it does not send your code to AI.', 'Tengvori кодыг тодорхой commit дээр уншиж, commit хийгдсэн нууц мэдээлэл, орчны файл, автомат тест, түгжигдсэн хамаарал, суулгах заавар байгаа эсэхийг шалгана. Кодыг хэзээ ч ажиллуулахгүй, суулгахгүй, build хийхгүй, AI руу илгээхгүй.')}</p></div></div>
-<section class="card">${body}</section>`, c.nav('home'), c.msg));
+    return html(page(c.l('Source code', 'Эх код'), withConsent(`<div class="pagehead"><div><p class="eyebrow">${h(p.name)}</p><h1>${c.l('Review the source code.', 'Эх кодыг шалгах.')}</h1><p class="lead">${c.l('Tengvori reads the code at an exact commit and checks for committed secrets, environment files, automated tests, locked dependencies and setup instructions. It never runs, installs or builds the code, and it does not send your code to AI.', 'Tengvori кодыг тодорхой commit дээр уншиж, commit хийгдсэн нууц мэдээлэл, орчны файл, автомат тест, түгжигдсэн хамаарал, суулгах заавар байгаа эсэхийг шалгана. Кодыг хэзээ ч ажиллуулахгүй, суулгахгүй, build хийхгүй, AI руу илгээхгүй.')}</p></div></div>
+<section class="card">${body}</section>`, consentAside(c, { title: ['What code access means', 'Кодын хандалт юу гэсэн үг вэ'], allowed: [['Reading the repositories you select, at an exact commit', 'Таны сонгосон кодын санг тодорхой commit дээр унших'], ['Static review: what the code says, compared with your requirements', 'Статик шалгалт: код юу хийж байгааг шаардлагатай тань тулгах']],
+  never: [['Writing, pushing or opening pull requests', 'Бичих, push хийх, pull request нээх'], ['Running or building the code', 'Кодыг ажиллуулах, build хийх'], ['Reading repositories you did not select', 'Таны сонгоогүй кодын санг унших']],
+  until: ['Until you remove the repository or uninstall the GitHub app.', 'Кодын санг хасах эсвэл GitHub app-ыг устгах хүртэл.'], revoke: ['Remove a repository here, or uninstall the Tengvori app in GitHub settings.', 'Кодын санг энд хасах, эсвэл GitHub тохиргооноос Tengvori app-ыг устгана.'] })), c.nav('home'), c.msg));
   } },
   { method: 'GET', path: /^\/github\/callback$/, need: 'user', handler: async (c) => {
     const app = githubApp(c.db, c.cfg); if (!app) throw new HttpError(404, 'There is no such page.');

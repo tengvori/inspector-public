@@ -4,6 +4,7 @@
 // integrations are sandboxed. Only then does the operation join a new version of the project's scope grant, which is
 // what the policy and the executor enforce. Nothing here is reachable by a model, and only approved test
 // environments of eligible targets can have controls (external execution stays restricted).
+import { consentAside, withConsent } from './wizard.js';
 import { revoke } from './retention.js';
 import { createHash } from 'node:crypto';
 import { CONTROL_KINDS, PROOF_PATH, WRITE_METHODS, controlProblem, writeProblem, type ControlGrant, type ScopeGrant, type WriteGrant } from '@tengvori/core';
@@ -118,7 +119,9 @@ ${!eligible ? `<p class="notice">${c.l('Controls are available only for approved
 ${wlist.length ? `<div class="rows">${wlist.map((r) => { const w = fullWrite(r); return `<div class="rowi"><div class="grow"><strong>${h(w.operation)}</strong><small>${h(describeWrite(c, w))} · ${h(wstate(r))}</small></div>${r.state !== 'revoked' && atLeast(p.role, 'reviewer') ? post(`/p/${p.id}/controls/${r.id}/revoke`, c.token, button(c.l('Revoke', 'Цуцлах'), 'btn small ghost')) : ''}</div>`; }).join('')}</div>` : ''}
 ${env?.environment === 'staging' ? `<div class="notice"><p>${c.l('Proof that this is your test environment: before any approved change or control is used, the environment must publish this line at the address below, on every inspection. A statement alone is not enough.', 'Энэ нь таны тест орчин гэдгийн нотолгоо: зөвшөөрөгдсөн өөрчлөлт, үйлдэл ашиглахаас өмнө орчин шалгалт бүрт доорх хаяг дээр энэ мөрийг нийтэлсэн байх ёстой. Зөвхөн мэдүүлэг хангалтгүй.')}</p><p class="fine">${h(p.origin)}${PROOF_PATH}</p><pre>tengvori-test-environment=${h(proofToken(p.id))}</pre></div>` : ''}
 ${eligible && env && atLeast(p.role, 'reviewer') ? writeForm(c, p.id, activeIdentities(c.db, p.id).map((r) => r.role)) : ''}</div>`;
-    return html(page(c.l('Test-environment controls', 'Тест орчны үйлдлүүд'), body, c.nav(), c.msg));
+    return html(page(c.l('Test-environment controls', 'Тест орчны үйлдлүүд'), withConsent(body, consentAside(c, { title: ['What an approved operation allows', 'Батлагдсан үйлдэл юуг зөвшөөрөх вэ'], allowed: [['Only the exact operation you name, at most as many times as you set', 'Зөвхөн таны нэрлэсэн үйлдэл, таны тогтоосон тооноос илүүгүй'], ['Only on a test environment your developer confirmed as isolated', 'Зөвхөн хөгжүүлэгчийн тусгаарлагдсан гэж баталсан тест орчинд']],
+  never: [['Any other button that pays, orders, cancels or sends', 'Төлөх, захиалах, цуцлах, илгээх бусад ямар ч товч'], ['Anything on a live system', 'Ажиллаж буй систем дээр юу ч'], ['Real payment details or real customer data', 'Жинхэнэ төлбөрийн мэдээлэл, жинхэнэ үйлчлүүлэгчийн өгөгдөл']],
+  until: ['Each approval has its own expiry date, shown in the list.', 'Батлагдсан үйлдэл бүр жагсаалтад харагдах өөрийн дуусах хугацаатай.'], revoke: ['Revoke an approval here at any time; checks that needed it stay not verified.', 'Батламжийг энд хүссэн үедээ цуцална; түүнд тулгуурласан шалгалт баталгаажаагүй үлдэнэ.'] })), c.nav(), c.msg));
   } },
   { method: 'POST', path: /^\/p\/([\w-]{16})\/controls$/, need: 'user', handler: (c) => {
     const p = projectOf(c, c.params[0]!); if (!atLeast(p.role, 'reviewer')) throw new HttpError(403, 'Not allowed.');
@@ -177,7 +180,7 @@ ${eligible && env && atLeast(p.role, 'reviewer') ? writeForm(c, p.id, activeIden
   // the developer's confirmation, through the handover link (no account needed; the link is the authorisation)
   { method: 'GET', path: /^\/h\/([\w-]{43})\/controls$/, need: 'public', handler: (c) => {
     const hv = handoverOf(c); const pending = rows(c.db, hv.project_id).filter((r) => r.state === 'pending_developer');
-    return html(page(c.l('Confirm test-environment operations', 'Тест орчны үйлдлийг баталгаажуулах'), `<div class="narrow"><p class="eyebrow">Tengvori Inspector · ${h(hv.origin)}</p><h1>${c.l('Confirm the operations the buyer approved.', 'Худалдан авагчийн зөвшөөрсөн үйлдлийг баталгаажуулна уу.')}</h1>
+    return html(page(c.l('Confirm test-environment operations', 'Тест орчны үйлдлийг баталгаажуулах'), withConsent(`<div class="narrow"><p class="eyebrow">Tengvori Inspector · ${h(hv.origin)}</p><h1>${c.l('Confirm the operations the buyer approved.', 'Худалдан авагчийн зөвшөөрсөн үйлдлийг баталгаажуулна уу.')}</h1>
 <p class="lead">${c.l('Confirm only if, in this test environment, the operation cannot reach real customers, real payment accounts, real messages (email, SMS, chat) or production data.', 'Энэ тест орчинд тухайн үйлдэл бодит хэрэглэгч, бодит төлбөрийн данс, бодит мессеж (имэйл, SMS, чат) эсвэл production өгөгдөлд хүрэхгүй гэдэгт итгэлтэй байвал л баталгаажуулна уу.')}</p>
 ${pending.length ? pending.map((r) => { if (isWrite(r)) { const w = fullWrite(r); return `<div class="card"><h3>${h(w.operation)}</h3><p>${h(describeWrite(c, w))}</p>
 ${post(`${c.url.pathname}/${r.id}`, c.token, `${field(c.l('How is it isolated? (e.g. "separate test database, Mailtrap")', 'Хэрхэн тусгаарласан бэ? (жишээ нь "тусдаа тест өгөгдлийн сан, Mailtrap")'), 'statement', { required: true, max: 300 })}
@@ -186,7 +189,9 @@ ${button(c.l('Confirm', 'Баталгаажуулах'), 'btn btn-dark')}`)}</di
 ${post(`${c.url.pathname}/${r.id}`, c.token, `${field(c.l('How is it isolated? (e.g. "Stripe test mode, Mailtrap, separate database")', 'Хэрхэн тусгаарласан бэ? (жишээ нь "Stripe test mode, Mailtrap, тусдаа өгөгдлийн сан")'), 'statement', { required: true, max: 300 })}
 <label class="check"><input type="checkbox" name="isolated" value="1" required> <span>${c.l('I confirm this operation in this environment uses only sandboxed integrations and test data.', 'Энэ орчинд энэ үйлдэл зөвхөн sandbox интеграц, тест өгөгдөл ашигладгийг баталж байна.')}</span></label>
 ${g.kind === 'payment' ? `<label class="check"><input type="checkbox" name="sandbox_payments" value="1" required> <span>${c.l('Payments go to a payment provider\'s sandbox or test mode; no real card is charged.', 'Төлбөр төлбөрийн үйлчилгээний sandbox эсвэл test mode руу явна; бодит карт хасагдахгүй.')}</span></label>` : ''}
-${button(c.l('Confirm', 'Баталгаажуулах'), 'btn btn-dark')}`)}</div>`; }).join('') : `<p class="muted">${c.l('Nothing is waiting for your confirmation.', 'Таны баталгаажуулалт хүлээж буй зүйл алга.')}</p>`}</div>`, { lang: c.lang, path: c.url.pathname }, c.msg));
+${button(c.l('Confirm', 'Баталгаажуулах'), 'btn btn-dark')}`)}</div>`; }).join('') : `<p class="muted">${c.l('Nothing is waiting for your confirmation.', 'Таны баталгаажуулалт хүлээж буй зүйл алга.')}</p>`}</div>`, consentAside(c, { title: ['What you confirm', 'Та юуг баталгаажуулах вэ'], allowed: [['That the named operation runs only on an isolated test environment', 'Нэрлэсэн үйлдэл зөвхөн тусгаарлагдсан тест орчинд ажиллана гэдгийг'], ['That it cannot reach real customers, payments or messages', 'Энэ нь жинхэнэ үйлчлүүлэгч, төлбөр, мессежид хүрэхгүй гэдгийг']],
+  never: [['Operations you did not confirm', 'Таны баталгаажуулаагүй үйлдэл'], ['More runs than the buyer allowed', 'Худалдан авагчийн зөвшөөрснөөс олон удаа']],
+  until: ['Until the approval expires or is revoked.', 'Батламжийн хугацаа дуусах эсвэл цуцлагдах хүртэл.'], revoke: ['Decline instead of confirming; the buyer can revoke it at any time.', 'Баталгаажуулахын оронд татгалзаж болно; худалдан авагч хүссэн үедээ цуцална.'] })), { lang: c.lang, path: c.url.pathname }, c.msg));
   } },
   { method: 'POST', path: /^\/h\/([\w-]{43})\/controls\/([\w-]{16})$/, need: 'public', handler: (c) => {
     const hv = handoverOf(c);

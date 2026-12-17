@@ -40,8 +40,9 @@ import { SETTINGS_ROUTES, beginTwoStep, hasTotp } from './settings.js';
 import { RESET_ROUTES } from './reset.js';
 import { TEAM_ROUTES } from './team.js';
 import { PROJECT_TAB_PATH } from './shell.js';
-import { WIZARD_ROUTES, wizardFrame, requirementsExtras } from './wizard.js';
-import { BILLING_ROUTES, chainRoot, chargeFor, currentPlan, includedRetest, retestStatus, handleWebhook, restoreUnusedCredit, runProduct, shellInfo } from './billing.js';
+import { inspectionPreview, costText, costData, termsProblem } from './preview.js';
+import { WIZARD_ROUTES, wizardFrame, requirementsExtras, traceTable } from './wizard.js';
+import { BILLING_ROUTES, chainRoot, chargeFor, decideCharge, currentPlan, includedRetest, retestStatus, handleWebhook, restoreUnusedCredit, runProduct, shellInfo } from './billing.js';
 import { HANDOVER_ROUTES, accessPlan, activeIdentities, authEligible } from './handover.js';
 import { ADMIN_ROUTES, isPlatformAdmin, notifyAdminsOfTarget } from './admin.js';
 import { REVIEW_ROUTES, applyReview, recordProvenance } from './review.js';
@@ -337,6 +338,7 @@ ${si.access.map((a) => `<li>${c.l(`Sign in as <strong>${h(a.role)}</strong>${a.a
 ${si.source ? `<li>${c.l(`Source review of ${si.source.repos.length} repository(ies) at pinned commits (read only, nothing executed)`, `${si.source.repos.length} кодын санг бэхэлсэн commit дээр шалгана (зөвхөн уншина, юу ч ажиллуулахгүй)`)}</li>` : ''}
 ${si.api ? `<li>${c.l(`${si.api.checks.length} read-only API request(s) compared with the API description`, `API тодорхойлолттой тулгах зөвхөн унших ${si.api.checks.length} API хүсэлт`)}</li>` : ''}
 ${docs ? `<li>${c.l(`${docs} approved requirement(s) from your documents (those without an automated check are shown as not yet verified)`, `Баримтаас батлагдсан ${docs} шаардлага (автомат шалгалтгүй нь “хараахан баталгаажаагүй” гэж харагдана)`)}</li>` : ''}</ul></section>
+${traceTable(c, p)}
 ${obligationCard(c, p)}
 ${aiPlanCard(c, p)}
 <section class="card"><h2>${c.l('What will not happen', 'Юу болохгүй вэ')}</h2><ul class="ticks no"><li>${si.access.length ? (readOnly ? c.l('On the live system nothing is submitted: requests that would change data are blocked', 'Ажиллаж буй систем дээр юу ч илгээхгүй: өгөгдөл өөрчлөх хүсэлтийг хаана') : c.l('Only made-up test data is entered; nothing is paid, deleted, sent or re-permissioned', 'Зөвхөн зохиомол тест өгөгдөл оруулна; юу ч төлөхгүй, устгахгүй, илгээхгүй, эрх өөрчлөхгүй')) : c.l('No sign-in, no forms submitted', 'Нэвтрэхгүй, форм илгээхгүй')}; ${c.l('no purchases, no messages sent', 'худалдан авалт, мессеж илгээхгүй')}</li><li>${c.l(`No pages outside ${site} are opened; their files are blocked`, `${site}-ээс гадуурх хуудсыг нээхгүй; тэдгээрийн файлыг хаана`)}</li><li>${c.l('No security testing or attempts to break in', 'Аюулгүй байдлын туршилт, эвдэх оролдлого хийхгүй')}</li>${si.access.length ? `<li>${c.l('Test account passwords never appear in screenshots or the report', 'Тест бүртгэлийн нууц үг screenshot болон тайланд хэзээ ч харагдахгүй')}</li>` : ''}</ul></section>
@@ -351,18 +353,25 @@ ${can ? '' : `<p class="notice">${!c.user!.verified ? c.l('Confirm your email ad
     if (!atLeast(p.role, 'reviewer')) throw new HttpError(403, 'Your role cannot start inspections.');
     const g0 = activeGrant(c.db, p.id); if (!g0) throw new HttpError(400, 'Confirm permission first.');
     gate(c, p.origin);
-    const g = fitGrantToPlan(c.db, p, g0);
     // an AI-assisted inspection only when every AI precondition holds (feature flags, consent, paid plan, no grace)
     const mode = first(c.form, 'mode') === 'agent' ? 'agent' as const : 'approved' as const;
     if (mode === 'agent') { const why = agentBlocked(c.db, c.cfg.ai, p.org_id, p.id); if (why) throw new HttpError(409, c.l(`AI-assisted inspection is not available: ${why}.`, `AI-тай шалгалт боломжгүй: ${why}.`)); }
     // readiness, revalidated at start: partial coverage needs the buyer's informed confirmation; no runnable requirement
     // check means no paid credit is used (phase 1.5 §4)
-    const rd = readiness(c.db, c.cfg, p, g.grant);
+    const rd = readiness(c.db, c.cfg, p, g0.grant);   // fitting the grant only raises page and time limits
     if (mode === 'approved' && rd.belowMinimum) throw new HttpError(409, c.l(`Only ${rd.coveragePct}% of the checkable requirements have a ready check; a paid inspection needs at least ${rd.minCoverage}%. Prepare more checks first. Nothing was charged.`, `Шалгаж болох шаардлагын зөвхөн ${rd.coveragePct}% нь бэлэн шалгалттай; төлбөртэй шалгалтад дор хаяж ${rd.minCoverage}% хэрэгтэй. Эхлээд нэмэлт шалгалт бэлтгэнэ үү. Төлбөр хасаагүй.`));
     if (rd.partial && rd.ready > 0 && mode === 'approved' && !rd.freePreview && first(c.form, 'ack') !== '1') throw new HttpError(409, c.l(`Only ${rd.ready} of ${rd.total} approved requirements can be checked now. Review the readiness list and confirm that you want to start with partial coverage.`, `Батлагдсан ${rd.total} шаардлагаас зөвхөн ${rd.ready} нь одоо шалгагдах боломжтой. Бэлэн байдлын жагсаалтыг үзээд хэсэгчилсэн хамрах хүрээтэй эхлүүлэхээ баталгаажуулна уу.`));
-    const free = mode === 'approved' && (!rd.chargeable || rd.freePreview);
+    // run 4 P0: the one preview the confirmation was rendered from; if the terms the buyer saw differ from the terms in
+    // force (requirements, checks, plan or credits changed meanwhile), nothing starts and they review the new terms
+    // the terms are those of the permission the buyer saw (fitting the grant to the plan's limits makes a new version)
+    const pv = mode === 'approved' ? inspectionPreview(c.db, c.cfg, p, g0.grant) : null;
+    const seen = first(c.form, 'terms');
+    if (pv && termsProblem(pv, seen)) throw new HttpError(409, c.l('The plan or its cost changed since you reviewed it. Nothing was started or charged. Review the updated plan and start again.', 'Таныг хянаснаас хойш төлөвлөгөө эсвэл төлбөр өөрчлөгдсөн. Юу ч эхлээгүй, төлбөр хасаагүй. Шинэчлэгдсэн төлөвлөгөөг хянаад дахин эхлүүлнэ үү.'));
+    // only now, with the buyer's terms confirmed, is the permission fitted to the plan's limits (a refusal changes nothing)
+    const g = fitGrantToPlan(c.db, p, g0);
+    const free = !!pv?.noCharge;
     const ack = rd.partial && !free ? `${new Date().toISOString()} ${c.user!.id}: started with ${rd.ready}/${rd.total} requirements ready` : undefined;
-    const jobId = startJob(c.db, p, g.grant, c.user!.id, null, projectRequirements(c.db, c.cfg, p.id), signedInFor(c.db, c.cfg, p, g.grant), { mode, noCharge: free, ...(ack ? { ack } : {}) });
+    const jobId = startJob(c.db, p, g.grant, c.user!.id, null, projectRequirements(c.db, c.cfg, p.id), signedInFor(c.db, c.cfg, p, g.grant), { mode, noCharge: free, ...(ack ? { ack } : {}), ...(pv ? { expect: { kind: pv.decision.charge.kind, entitlementId: pv.decision.charge.entitlementId, left: pv.left } } : {}) });
     audit(c, p.org_id, mode === 'agent' ? 'inspection.started.ai_assisted' : 'inspection.started', jobId);
     return redirect(`/p/${p.id}/i/${jobId}?m=started`);
   } },
@@ -451,13 +460,16 @@ ${can ? '' : `<p class="notice">${!c.user!.verified ? c.l('Confirm your email ad
     if (!c.user!.verified || !atLeast(p.role, 'reviewer')) throw new HttpError(403, 'Your role cannot start inspections.');
     const g0 = activeGrant(c.db, p.id); if (!g0) throw new HttpError(400, 'Permission expired. Confirm it again.');
     gate(c, p.origin);
-    const g = fitGrantToPlan(c.db, p, g0, j.id);
     // "repeat" (default) re-runs exactly the checks of that inspection: same plan, requirement versions, assertions and
     // expected values, no AI. "fresh" builds a new plan from the latest approvals (new requirements, checks, access).
     const fresh = first(c.form, 'kind') === 'fresh';
     // a retest beyond the included ones runs only when the buyer chose "as a new inspection" (it uses one inspection)
     const useInspection = first(c.form, 'use') === 'inspection';
-    const id = startJob(c.db, p, g.grant, c.user!.id, j.id, projectRequirements(c.db, c.cfg, p.id), signedInFor(c.db, c.cfg, p, g.grant, j.id), { ...(fresh ? {} : { repeatOf: j.id }), useInspection });
+    const pv = inspectionPreview(c.db, c.cfg, p, g0.grant, { retestOf: j.id, repeat: !fresh, useInspection });
+    const seen = first(c.form, 'terms');
+    if (termsProblem(pv, seen)) throw new HttpError(409, c.l('The cost of this retest changed since you saw it. Nothing was started or charged. Review it again.', 'Таны харснаас хойш энэ дахин шалгалтын төлбөр өөрчлөгдсөн. Юу ч эхлээгүй, төлбөр хасаагүй. Дахин хянана уу.'));
+    const g = fitGrantToPlan(c.db, p, g0, j.id);   // after the terms check: a refusal changes nothing
+    const id = startJob(c.db, p, g.grant, c.user!.id, j.id, projectRequirements(c.db, c.cfg, p.id), signedInFor(c.db, c.cfg, p, g.grant, j.id), { ...(fresh ? {} : { repeatOf: j.id }), useInspection, expect: { kind: pv.decision.charge.kind, entitlementId: pv.decision.charge.entitlementId, left: pv.left } });
     audit(c, p.org_id, fresh ? 'inspection.retest.fresh' : 'inspection.retest.repeat', id);
     return redirect(`/p/${p.id}/i/${id}?m=started`);
   } },
@@ -493,15 +505,20 @@ function retestButtons(c: Ctx, p: ProjectRow, j: JobRow): { buttons: string; not
   const asNew = !!st && !inc; const blocked = asNew && !st.baseLeft;
   const use = asNew ? '<input type="hidden" name="use" value="inspection">' : '';
   const sfx = asNew ? c.l(' as a new inspection', ' шинэ шалгалтаар') : '';
-  const btn = (kind: string, en: string, mn: string, cls?: string) => post(`/p/${p.id}/i/${j.id}/retest`, c.token, `<input type="hidden" name="kind" value="${kind}">${use}${button(c.l(en, mn) + sfx, cls)}`);
+  // run 4 P0: each button carries the cost of exactly that retest, from the preview its start re-checks
+  const g = activeGrant(c.db, p.id);
+  const pvs = g ? { repeat: inspectionPreview(c.db, c.cfg, p, g.grant, { retestOf: j.id, repeat: true, useInspection: asNew }), fresh: inspectionPreview(c.db, c.cfg, p, g.grant, { retestOf: j.id, repeat: false, useInspection: asNew }) } : null;
+  const btn = (kind: 'repeat' | 'fresh', en: string, mn: string, cls?: string) => { const pv = pvs?.[kind];
+    return `<span class="rt-cost" ${pv ? costData(pv) : ''}>${post(`/p/${p.id}/i/${j.id}/retest`, c.token, `<input type="hidden" name="kind" value="${kind}">${use}${pv ? `<input type="hidden" name="terms" value="${pv.terms}">` : ''}${button(c.l(en, mn) + sfx + (pv ? (pv.credits ? c.l(' · 1 credit', ' · 1 кредит') : c.l(' · free', ' · үнэгүй')) : ''), cls)}`)}</span>`; };
   const buttons = blocked ? '' : btn('repeat', 'Repeat these checks', 'Эдгээр шалгалтыг давтах') + btn('fresh', 'Check again with latest requirements', 'Сүүлийн шаардлагаар дахин шалгах', 'btn ghost');
-  if (!st) return { buttons, note: '' };
+  const costs = pvs ? `<p class="muted small" data-retest-cost>${h(c.l('Repeat these checks', 'Эдгээр шалгалтыг давтах'))}: ${h(costText(c, pvs.repeat))}${pvs.fresh.terms !== pvs.repeat.terms ? ` · ${h(c.l('Latest requirements', 'Сүүлийн шаардлага'))}: ${h(costText(c, pvs.fresh))}` : ''}</p>` : '';
+  if (!st) return { buttons, note: costs };
   const scope = st.scope === 'month' ? c.l('this month', 'энэ сард') : c.l('for this inspection', 'энэ шалгалтад');
   const note = inc?.kind === 'recovery' ? c.l('This run stopped on our side: running it again is free and uses no retest.', 'Энэ ажил манай талын шалтгаанаар зогссон: дахин ажиллуулахад үнэгүй, дахин шалгалтын эрх хасагдахгүй.')
     : inc ? c.l(`Included retests used ${scope}: ${st.used} of ${st.limit}.`, `Багцад орсон дахин шалгалт ${scope}: ${st.limit}-ээс ${st.used} ашигласан.`)
     : blocked ? c.l(`The ${st.limit} included retests ${scope} are used and no inspection is left. A retest needs a new inspection credit or the next month.`, `${scope} багцад орсон ${st.limit} дахин шалгалт дууссан, үлдсэн шалгалт алга. Дахин шалгахад шинэ кредит эсвэл дараагийн сар хэрэгтэй.`)
     : c.l(`The ${st.limit} included retests ${scope} are used. Running it again uses one of your ${st.baseLeft} remaining inspection(s).`, `${scope} багцад орсон ${st.limit} дахин шалгалт дууссан. Дахин ажиллуулбал үлдсэн ${st.baseLeft} шалгалтаас нэгийг ашиглана.`);
-  return { buttons, note: `<p class="muted small" data-retests>${h(note)}</p>` };
+  return { buttons, note: `<p class="muted small" data-retests>${h(note)}</p>${costs}` };
 }
 function summary(p: ProjectRow, j: JobRow, r: ReportModel, c: Ctx): string {
   const corr = withCorrections(c.db, j.id, r).corrections ?? [];
@@ -544,29 +561,43 @@ export const jobOf = (c: Ctx, p: ProjectRow, id: string): JobRow => {
 };
 
 /** Approve the website-check plan (immutable revision + digest) and queue a job bound to the grant version. */
-export function startJob(db: Db, p: { id: string; org_id: string; origin: string }, grant: ScopeGrant, userId: string, retestOf: string | null, extra: Requirement[] = [], si: { access: RoleAccess[]; requirements: Requirement[]; api?: { base: string; origin?: string; checks: ApiCheck[]; expectations?: ApiExpectation[] }; source?: SourcePlan } = { access: [], requirements: [] }, opts: { mode?: 'approved' | 'agent'; repeatOf?: string; noCharge?: boolean; ack?: string; useInspection?: boolean } = {}): string {
+/** Inside the job transaction, before anything is used: the decision now must be the one the buyer confirmed, including
+ *  the balance they were shown (run 4 P1: another start may have used a credit meanwhile). */
+function staleTerms(d: ReturnType<typeof decideCharge>, e: { kind: string; entitlementId: string | null; left?: number | null }) {
+  if (d.charge.kind !== e.kind || d.charge.entitlementId !== e.entitlementId || (e.left !== undefined && (d.entitlement?.left ?? null) !== e.left)) throw new HttpError(409, 'The plan, its cost or your balance changed since you reviewed it. Nothing was charged. Review the updated plan and start again.');
+}
+/** The plan an inspection would run, from the project's current records (run 4 P0): the single source for the inspection
+ *  preview (what the buyer is told, and charged) and for the start itself. `obligations: false` keeps it read-only for the
+ *  preview (the promise register is compiled at the start); promises never change what is charged. With `noCharge` the
+ *  paid parts (requirement checks, signed-in roles, API, source) stay out: the free website preview. */
+export function composePlan(db: Db, p: { id: string; org_id: string; origin: string }, extra: Requirement[], si0: NonNullable<Parameters<typeof startJob>[6]>, o: { noCharge: boolean; revision: number; obligations?: boolean }) {
+  const si = o.noCharge ? { access: [] as RoleAccess[], requirements: [] as Requirement[] } : si0;
+  const base = websiteCheckPlan(p.id, o.revision);
+  // business API expectations are tied to the buyer's own requirements (phase 1.6); an API-only requirement is judged by them
+  const exps = si.api?.expectations ?? [];
+  const reqs = [...base.requirements, ...si.requirements, ...extra].map((q) => { const ids = exps.filter((e) => e.requirementId === q.id).map((e) => e.id); return ids.length ? { ...q, apiExpectations: ids } : q; });
+  const ai = approvedCases(db, p.id, new Set(reqs.map((q) => q.id)));
+  // buyer-approved guided template checks join the AI-approved ones (template checks are not AI: no AI provenance)
+  const cases = [...ai.cases, ...templateCases(db, p.id, new Set(reqs.map((q) => q.id))).filter((t) => !ai.cases.some((x) => x.id === t.id))].filter(() => !o.noCharge);
+  // the buyer-reviewed promises of each browser requirement (latest version): a pass needs every required one shown
+  const obligations = o.obligations === false ? [] : planObligations(db, p, reqs);
+  const plan: InspectionPlan = { ...base, requirements: reqs, ...(obligations.length ? { obligations } : {}), ...(cases.length ? { cases, syntheticValues: SAFE_SYNTHETIC } : {}), ...(si.access.length ? { access: si.access } : {}), ...(si.api ? { api: si.api } : {}), ...(si.source ? { source: si.source } : {}) };
+  return { plan, cases, ai };
+}
+export function startJob(db: Db, p: { id: string; org_id: string; origin: string }, grant: ScopeGrant, userId: string, retestOf: string | null, extra: Requirement[] = [], si: { access: RoleAccess[]; requirements: Requirement[]; api?: { base: string; origin?: string; checks: ApiCheck[]; expectations?: ApiExpectation[] }; source?: SourcePlan } = { access: [], requirements: [] }, opts: { mode?: 'approved' | 'agent'; repeatOf?: string; noCharge?: boolean; ack?: string; useInspection?: boolean; expect?: { kind: string; entitlementId: string | null; left?: number | null } } = {}): string {
   // no credit is used: paid checks (signed-in roles, API, source) stay out, only the free public checks run
   if (opts.noCharge) si = { access: [], requirements: [] };
   return tx(db, () => {
     // one inspection of a project at a time: a double click or a second tab never starts (and charges) a second run
     if (db.prepare(`SELECT 1 FROM jobs WHERE project_id = ? AND parent_job_id IS NULL AND state IN ('queued','running')`).get(p.id)) throw new HttpError(409, 'An inspection of this project is already running. Wait for it to finish.');
-    if (opts.repeatOf) return repeatJob(db, p, grant, userId, opts.repeatOf, !!opts.useInspection);
+    if (opts.repeatOf) return repeatJob(db, p, grant, userId, opts.repeatOf, !!opts.useInspection, opts.expect);
     const running = (db.prepare(`SELECT COUNT(*) n FROM jobs WHERE org_id = ? AND state IN ('queued','running')`).get(p.org_id) as { n: number }).n;
     const cap = currentPlan(db, p.org_id, Date.now(), p.id).product.limits.concurrentJobs;
     if (running >= cap) throw new HttpError(429, cap === 1 ? 'An inspection is already running in this workspace (your plan runs one at a time). Wait for it to finish.' : 'Two inspections are already running in this workspace. Wait for one to finish.');
     const today = (db.prepare(`SELECT COUNT(*) n FROM jobs WHERE org_id = ? AND created_at > ?`).get(p.org_id, new Date(Date.now() - 864e5).toISOString()) as { n: number }).n;
     if (today >= 20) throw new HttpError(429, 'This workspace started 20 inspections in the last 24 hours, the early-access limit. Try again tomorrow.');
     const last = db.prepare('SELECT id, plan_json, revision FROM plans WHERE project_id = ? ORDER BY revision DESC LIMIT 1').get(p.id) as { id: string; plan_json: string; revision: number } | undefined;
-    const base = websiteCheckPlan(p.id, (last?.revision ?? 0) + 1);
-    // business API expectations are tied to the buyer's own requirements (phase 1.6); an API-only requirement is judged by them
-    const exps = si.api?.expectations ?? [];
-    const reqs = [...base.requirements, ...si.requirements, ...extra].map((q) => { const ids = exps.filter((e) => e.requirementId === q.id).map((e) => e.id); return ids.length ? { ...q, apiExpectations: ids } : q; });
-    const ai = approvedCases(db, p.id, new Set(reqs.map((q) => q.id)));
-    // buyer-approved guided template checks join the AI-approved ones (template checks are not AI: no AI provenance)
-    const cases = [...ai.cases, ...templateCases(db, p.id, new Set(reqs.map((q) => q.id))).filter((t) => !ai.cases.some((x) => x.id === t.id))].filter(() => !opts.noCharge);
-    // the buyer-reviewed promises of each browser requirement (latest version): a pass needs every required one shown
-    const obligations = planObligations(db, p, reqs);
-    const plan = { ...base, requirements: reqs, ...(obligations.length ? { obligations } : {}), ...(cases.length ? { cases, syntheticValues: SAFE_SYNTHETIC } : {}), ...(si.access.length ? { access: si.access } : {}), ...(si.api ? { api: si.api } : {}), ...(si.source ? { source: si.source } : {}) };
+    const { plan, cases, ai } = composePlan(db, p, extra, si, { noCharge: !!opts.noCharge, revision: (last?.revision ?? 0) + 1 });
     let planId = last?.id;
     if (!last || digest({ ...JSON.parse(last.plan_json), revision: 0 }) !== digest({ ...plan, revision: 0 })) {
       planId = newId();
@@ -579,7 +610,11 @@ export function startJob(db: Db, p: { id: string; org_id: string; origin: string
     const id = newId();
     // a paid credit is used only when at least one buyer requirement has a check that can run (phase 1.5 §4): otherwise
     // the run is the free website preview, never a paid inspection that delivers only generic checks
+    if (opts.expect && !opts.noCharge) staleTerms(decideCharge(db, p.org_id, p.origin, plan, retestOf, p.id, { useInspection: !!opts.useInspection }), opts.expect);
     const charge = opts.noCharge ? { productId: 'website_check' as const, entitlementId: null, kind: 'free' as const } : chargeFor(db, p.org_id, p.origin, plan, retestOf, p.id, { useInspection: !!opts.useInspection });
+    // the buyer confirmed a preview (run 4 P0): if the charge decided now differs from what they were shown, nothing is
+    // charged (the transaction rolls back) and they review the new terms
+    if (opts.expect && (opts.expect.kind !== charge.kind || opts.expect.entitlementId !== charge.entitlementId)) throw new HttpError(409, 'The cost of this inspection changed since you reviewed it. Nothing was charged. Review the updated plan and start again.');
     // a retest points at the inspection it belongs to (the start of its chain), which is what it is compared and counted with
     const of = retestOf ? chainRoot(db, retestOf)?.id ?? retestOf : null;
     db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, retest_of, state, created_by, created_at, entitlement_id, product_id, mode, charge_kind) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, '${opts.mode === 'agent' ? 'agent' : 'approved'}', ?)`).run(id, p.org_id, p.id, planId!, grant.id, grant.version, of, userId, now(), charge.entitlementId, charge.productId, charge.entitlementId ? charge.kind : null);
@@ -592,13 +627,15 @@ export function startJob(db: Db, p: { id: string; org_id: string; origin: string
 /** Repeat an earlier inspection exactly: its own plan row (the frozen checks, requirement versions, assertions, expected
  *  values and test facts), with the project's current permission, which must still cover the plan. No AI runs: an
  *  AI-assisted inspection is repeated as its executed checks. Charged like a retest of the original. */
-function repeatJob(db: Db, p: { id: string; org_id: string; origin: string }, grant: ScopeGrant, userId: string, of: string, useInspection = false): string {
+function repeatJob(db: Db, p: { id: string; org_id: string; origin: string }, grant: ScopeGrant, userId: string, of: string, useInspection = false, expect?: { kind: string; entitlementId: string | null; left?: number | null }): string {
   const src = db.prepare('SELECT id, plan_id, retest_of, repeat_of FROM jobs WHERE id = ? AND project_id = ?').get(of, p.id) as { id: string; plan_id: string; retest_of: string | null; repeat_of: string | null } | undefined;
   if (!src) throw new HttpError(404, 'There is no such inspection.');
   const plan = JSON.parse((db.prepare('SELECT plan_json FROM plans WHERE id = ?').get(src.plan_id) as { plan_json: string }).plan_json) as InspectionPlan;
   try { validatePlan(plan, grant); } catch (e) { throw new HttpError(409, `The current permission no longer covers these checks (${(e as Error).message.slice(0, 120)}). Use "Check again with latest requirements".`); }
   const root = chainRoot(db, src.id)?.id ?? src.id;
+  if (expect) staleTerms(decideCharge(db, p.org_id, p.origin, plan, src.id, p.id, { useInspection }), expect);
   const charge = chargeFor(db, p.org_id, p.origin, plan, src.id, p.id, { useInspection });
+  if (expect && (expect.kind !== charge.kind || expect.entitlementId !== charge.entitlementId)) throw new HttpError(409, 'The cost of this retest changed since you reviewed it. Nothing was charged. Review it again.');
   const id = newId();
   db.prepare(`INSERT INTO jobs (id, org_id, project_id, plan_id, grant_id, grant_version, retest_of, repeat_of, state, created_by, created_at, entitlement_id, product_id, mode, charge_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, 'approved', ?)`)
     .run(id, p.org_id, p.id, src.plan_id, grant.id, grant.version, root, src.id, userId, now(), charge.entitlementId, charge.productId, charge.entitlementId ? charge.kind : null);

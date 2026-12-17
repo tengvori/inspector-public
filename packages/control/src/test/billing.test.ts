@@ -102,13 +102,17 @@ test('enforcement: free plan holds back signed-in checks; a pilot credit is cons
   const ent = grantPilot(db, orgId, 'delivery', 'founder', { credits: 1 });
   assert.match((await c.get('/usage')).body, /1 of 1 inspection\(s\) left/, 'credits are shown on Usage & credits (overnight redesign split)');
   assert.doesNotMatch((await c.get('/plan')).body, /inspection\(s\) left/, 'Billing no longer repeats the credit wallet');
-  await c.get(`/p/${pid}/review`); const st = await c.post(`/p/${pid}/start`, {}); assert.equal(st.status, 303);
+  // a paid start carries the terms the buyer confirmed on the run step (run 4 P0)
+  const terms = ((await c.get(`/p/${pid}/run`)).body.match(/name="terms" value="([^"]+)"/) ?? [])[1] ?? '';
+  assert.equal((await c.post(`/p/${pid}/start`, {})).status, 409, 'a paid start without confirmed terms never uses a credit');
+  await c.get(`/p/${pid}/run`); const st = await c.post(`/p/${pid}/start`, { terms }); assert.equal(st.status, 303);
   const jid = st.location!.match(/\/i\/([\w-]{16})/)![1]!;
   assert.deepEqual({ ...db.prepare('SELECT entitlement_id, product_id FROM jobs WHERE id = ?').get(jid) }, { entitlement_id: ent, product_id: 'delivery' });
   assert.equal((db.prepare('SELECT credits_used FROM entitlements WHERE id = ?').get(ent) as { credits_used: number }).credits_used, 1);
   await workOnce(db, { dataDir: dir, baseUrl: base, vault }, 'w');
   assert.equal((db.prepare('SELECT state FROM jobs WHERE id = ?').get(jid) as { state: string }).state, 'completed', 'the inspection paid with the only credit runs (it is not taken for a lapsed plan)');
-  await c.get(`/p/${pid}/i/${jid}`); const rt = await c.post(`/p/${pid}/i/${jid}/retest`, {}); assert.equal(rt.status, 303, 'retest included');
+  const rterms = ((await c.get(`/p/${pid}/i/${jid}`)).body.match(/class="rt-cost" data-charge-kind="\w+" data-credits="\d" data-terms="([^"]+)"/) ?? [])[1] ?? '';
+  const rt = await c.post(`/p/${pid}/i/${jid}/retest`, { terms: rterms }); assert.equal(rt.status, 303, 'retest included');
   assert.equal((db.prepare('SELECT credits_used FROM entitlements WHERE id = ?').get(ent) as { credits_used: number }).credits_used, 1, 'no new credit for a retest');
   await workOnce(db, { dataDir: dir, baseUrl: base, vault }, 'w');
   await c.get(`/p/${pid}/review`);

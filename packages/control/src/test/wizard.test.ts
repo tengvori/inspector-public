@@ -45,7 +45,11 @@ test('wizard: five steps in one frame; clarification answers become approved cri
   const c = await signup('Wiz Buyer', 'wiz@example.test');
   const s1 = await c.get('/new');
   assert.match(s1.body, /Step 1 of 5/); assert.match(s1.body, /What would you like us to check\?/);
-  assert.match(s1.body, /<span class="wz-cur" aria-current="step">/);
+  assert.match(s1.body, /<li class="wz2-s wz2-now"><span aria-current="step">/);
+  // B2: every step says what is needed, why and what happens next, and shows the live plan (empty before a project exists)
+  assert.match(s1.body, /<dt>What we need<\/dt>/); assert.match(s1.body, /<dt>Why<\/dt>/); assert.match(s1.body, /<dt>Next<\/dt>/);
+  assert.match(s1.body, /class="wz2-plan"[\s\S]*Add your software to start the plan/);
+  assert.match(s1.body, /A developer delivered your software and you decide whether to accept it and pay\./, 'each purpose is explained');
   const pid = (await c.post('/new', { url: 'http://127.0.0.1:9/', purpose: 'accept', name: 'Booking app' })).location!.split('/')[2]!;
   assert.match((await c.get(`/p/${pid}/permission`)).body, /Step 1 of 5/);
   assert.equal((await c.post(`/p/${pid}/permission`, { owner: '1', scope: '1' })).location, `/p/${pid}/requirements?m=granted`, 'permission leads to step 2');

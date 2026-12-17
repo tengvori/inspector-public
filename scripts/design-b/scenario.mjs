@@ -8,6 +8,8 @@
 //   unreachable the clinic app is down during the run: an incomplete (partial) report
 //   verified  v3: every seeded defect fixed
 //   running   queued and never worked, so its screens show an inspection in progress
+//   fresh     a second project just added through the wizard (no permission, requirements or access yet)
+//   planned   a third project with permission and five approved buyer-written requirements, no inspection yet
 // `root` is the repository whose built control app is served (the current tree, or a worktree of an older commit).
 import { createServer } from 'node:http';
 import { mkdtempSync } from 'node:fs';
@@ -40,8 +42,10 @@ export async function buildScenario(root, { port = 8901 } = {}) {
   // a repeat of the same checks; beyond the included retest the buyer chooses "as a new inspection" (uses a credit)
   let retests = 0;
   const retest = async (of) => {
-    await get(`/p/${pid}/i/${of}/report`);
-    const r = await post(`/p/${pid}/i/${of}/retest`, { kind: 'repeat', ...(retests++ ? { use: 'inspection' } : {}) });
+    // the repeat button's own form: its kind, "as a new inspection" choice and confirmed terms, as the page has them
+    const pg = await get(`/p/${pid}/i/${of}`); const form = pg.body.match(/<span class="rt-cost"[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? '';
+    const fields = Object.fromEntries([...form.matchAll(/<input type="hidden" name="(kind|use|terms)" value="([^"]*)">/g)].map((m) => [m[1], m[2]])); retests++;
+    const r = await post(`/p/${pid}/i/${of}/retest`, fields);
     const id = r.location?.match(/\/i\/([\w-]{16})/)?.[1]; if (!id) throw new Error(`retest of ${of} refused: ${r.status} ${r.location}`);
     return id;
   };
@@ -51,7 +55,9 @@ export async function buildScenario(root, { port = 8901 } = {}) {
   // the built-in synthetic demo: requirements, two test accounts (patient, staff) and signed-in checks
   await get('/'); const pid = (await post('/demo', {})).location.split('/')[2];
   grantPilot(db, db.prepare('SELECT org_id FROM projects WHERE id = ?').get(pid).org_id, 'contract', 'founder', { credits: 10 });
-  await get(`/p/${pid}/review`); const first = (await post(`/p/${pid}/start`, { ack: '1' })).location.match(/\/i\/([\w-]{16})/)[1];
+  // starts go through the pages like a buyer: the confirmed terms come from the run step (run 4 P0)
+  const runTerms = async (id) => (await get(`/p/${id}/run`)).body.match(/name="terms" value="([^"]+)"/)?.[1] ?? '';
+  const first = (await post(`/p/${pid}/start`, { ack: '1', terms: await runTerms(pid) })).location.match(/\/i\/([\w-]{16})/)[1];
   await work();
   await get(`/p/${pid}/i/${first}/findings`);
   await post(`/p/${pid}/i/${first}/findings/1`, { kind: 'developer_response', state: 'will_fix', note: 'Fixing in build 1.0.1' });
@@ -60,8 +66,25 @@ export async function buildScenario(root, { port = 8901 } = {}) {
   await fx.close(); const unreachable = await retest(retestId); await work();
   fx = await startFixture({ version: 3, port }); const verified = await retest(retestId); await work();
   const running = await retest(verified);   // left queued: the in-progress screens
-  const ids = { pid, first, retest: retestId, unreachable, verified, running };
-  const stateOf = Object.fromEntries(Object.entries(ids).filter(([k]) => k !== 'pid').map(([k, id]) => [k, db.prepare('SELECT state FROM jobs WHERE id = ?').get(id)?.state]));
+  // a second project just added through the wizard: no permission, no requirements, no access (the early wizard states)
+  await get('/new'); const fresh = (await post('/new', { name: 'Clinic booking (new)', url: `${fx.origin}/`, purpose: 'accept' })).location?.split('/')[2];
+  // a third project with permission and buyer-written requirements approved, before any inspection (the wizard and the
+  // coverage page with real requirements in different readiness states)
+  await get('/new'); const planned = (await post('/new', { name: 'Clinic booking (planned)', url: `${fx.origin}/`, purpose: 'accept' })).location?.split('/')[2];
+  await get(`/p/${planned}/permission`); await post(`/p/${planned}/permission`, { owner: '1', scope: '1' });
+  await get(`/p/${planned}/requirements`);
+  const doc = (await post(`/p/${planned}/requirements/describe`, { text: ['Customers can book a free time and see a confirmation.', 'A booked time cannot be booked again.',
+    'Cancelling a booking releases the time.', 'Staff can see all bookings of the day.', 'The clinic owner receives a weekly report by email.'].join('\n') })).location;
+  const dpage = await get(doc);
+  const inc = [...dpage.body.matchAll(/name="inc" value="([^"]+)"/g)].map((m) => m[1]);
+  if (inc.length) { const body = new URLSearchParams({ _csrf: csrf }); for (const v of inc) body.append('inc', v);
+    const r = await fetch(base + doc + '/approve', { method: 'POST', headers: { cookie: ck(), 'content-type': 'application/x-www-form-urlencoded' }, body, redirect: 'manual' }); keep(r); }
+  // a hand-over link for the developer of the planned project (the developer's own page, no account)
+  await get(`/p/${planned}/access`);
+  const ho = await fetch(`${base}/p/${planned}/access/handover`, { method: 'POST', headers: { cookie: ck(), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ _csrf: csrf, email: '' }), redirect: 'manual' });
+  keep(ho); const handover = (await ho.text()).match(/\/h\/([\w-]{43})/)?.[1];
+  const ids = { pid, first, retest: retestId, unreachable, verified, running, fresh, planned, handover };
+  const stateOf = Object.fromEntries(Object.entries(ids).filter(([k]) => !['pid', 'fresh', 'planned', 'handover'].includes(k)).map(([k, id]) => [k, db.prepare('SELECT state FROM jobs WHERE id = ?').get(id)?.state]));
   const cookies = () => [...jar].map(([k, v]) => ({ name: k, value: v, url: base }));
   const close = async () => { srv.closeAllConnections(); srv.close(); await fx.close(); db.close(); };
   return { base, db, ids, stateOf, cookies, get, post, close };

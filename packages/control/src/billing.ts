@@ -135,18 +135,42 @@ export const runProduct = (db: Db, orgId: string, projectId: string | null, rete
 /** Decide what a new inspection is charged to, inside the job transaction. Synthetic targets are always free.
  *  A retest beyond the included ones is refused unless the buyer chose to run it as a new inspection (`useInspection`):
  *  then it uses exactly one inspection of a credit or of the month, like any new inspection. */
-export function chargeFor(db: Db, orgId: string, origin: string, plan: InspectionPlan, retestOf: string | null, projectId: string | null = null, o: { useInspection?: boolean } = {}): Charge {
-  if (!paidFeatures(plan) || targetApproval(db, origin)?.kind === 'synthetic') return { productId: 'website_check', entitlementId: null, kind: 'free' };
+/** The charge decision, read-only (run 4 P0): exactly what chargeFor will do for this plan, without using anything. The
+ *  inspection preview shows this to the buyer before the start, and chargeFor applies the same decision, so what the
+ *  buyer is told and what is charged come from one rule. `refusal` is the error chargeFor would raise. */
+export type ChargeDecision = { charge: Charge; why: 'no_paid_checks' | 'synthetic' | 'included_retest' | 'recovery' | 'credit' | 'subscription'; refusal?: { status: number; message: string }; entitlement?: { kind: 'credit' | 'subscription'; left: number; total: number } };
+export function decideCharge(db: Db, orgId: string, origin: string, plan: InspectionPlan, retestOf: string | null, projectId: string | null = null, o: { useInspection?: boolean } = {}): ChargeDecision {
+  const free: Charge = { productId: 'website_check', entitlementId: null, kind: 'free' };
+  if (!paidFeatures(plan)) return { charge: free, why: 'no_paid_checks' };
+  if (targetApproval(db, origin)?.kind === 'synthetic') return { charge: free, why: 'synthetic' };
   const inc = includedRetest(db, retestOf);
-  if (inc) return inc;
+  if (inc) return { charge: inc, why: inc.kind === 'recovery' ? 'recovery' : 'included_retest' };
   if (retestOf && chainRoot(db, retestOf)?.entitlement_id && !o.useInspection) {
     const st = retestStatus(db, retestOf);
-    throw new HttpError(402, st && st.limit > 0
+    return { charge: free, why: 'included_retest', refusal: { status: 402, message: st && st.limit > 0
       ? `The ${st.limit} included retests ${st.scope === 'month' ? 'of this month' : 'of this inspection'} are used or the plan has ended. ${st.baseLeft ? `You can run it as a new inspection (${st.baseLeft} left).` : 'No inspection is left to run it as a new one.'}`
-      : 'This retest is not included. Start a new inspection.');
+      : 'This retest is not included. Start a new inspection.' } };
   }
   const { product: p, entitlement: e } = currentPlan(db, orgId, Date.now(), projectId);
-  if (!e) throw new HttpError(402, 'Checks of your requirements, signed-in pages, APIs and source code need an inspection credit or a plan. During early access they are open to pilot customers: write to hello@tengvori.com.');
+  if (!e) return { charge: free, why: 'credit', refusal: { status: 402, message: 'Checks of your requirements, signed-in pages, APIs and source code need an inspection credit or a plan. During early access they are open to pilot customers: write to hello@tengvori.com.' } };
+  const charge: Charge = { productId: p.id, entitlementId: e.id, kind: 'base' };
+  if (e.kind === 'credit') {
+    const left = (db.prepare('SELECT credits_total - credits_used n FROM entitlements WHERE id = ?').get(e.id) as { n: number }).n;
+    return { charge, why: 'credit', entitlement: { kind: 'credit', left, total: e.credits_total }, ...(left > 0 ? {} : { refusal: { status: 402, message: 'The last inspection credit was just used by another inspection.' } }) };
+  }
+  const usedNow = baseUsed(db, e);
+  if (usedNow >= p.limits.scheduledPerMonth) {
+    const left = p.limits.retests - retestsUsed(db, e, '');
+    return { charge, why: 'subscription', entitlement: { kind: 'subscription', left: 0, total: p.limits.scheduledPerMonth }, refusal: { status: 402, message: `This month's ${p.limits.scheduledPerMonth} inspections are used.${left > 0 ? ` ${left} included retests of them remain this month.` : ''}` } };
+  }
+  return { charge, why: 'subscription', entitlement: { kind: 'subscription', left: p.limits.scheduledPerMonth - usedNow, total: p.limits.scheduledPerMonth } };
+}
+export function chargeFor(db: Db, orgId: string, origin: string, plan: InspectionPlan, retestOf: string | null, projectId: string | null = null, o: { useInspection?: boolean } = {}): Charge {
+  const d = decideCharge(db, orgId, origin, plan, retestOf, projectId, o);
+  if (d.refusal) throw new HttpError(d.refusal.status, d.refusal.message);
+  if (d.charge.kind !== 'base') return d.charge;
+  const { product: p, entitlement: e } = currentPlan(db, orgId, Date.now(), projectId);
+  if (!e || e.id !== d.charge.entitlementId) throw new HttpError(409, 'The plan changed while the inspection was being started. Review it again.');
   if (e.kind === 'credit') {
     // the conditional update is the lock: when two inspections race for the last credit only one row changes
     const r = db.prepare('UPDATE entitlements SET credits_used = credits_used + 1, updated_at = ? WHERE id = ? AND credits_used < credits_total').run(now(), e.id);
