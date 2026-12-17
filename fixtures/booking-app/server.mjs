@@ -3,6 +3,7 @@
 //   v1 defects: double booking allowed; /about links to a missing page; JavaScript error on /services;
 //               pricing table wider than a phone; logo image without alt text; requests an asset outside the scope.
 //   v2: fixes double booking, the missing page and the JavaScript error; REGRESSION: the confirmation message is gone.
+//   v3: every seeded defect fixed (used to show a fully verified report in the design gallery).
 // Signed-in area (Level B): synthetic accounts (patient, staff, one with a second sign-in step). v1 defect: a patient
 // can open the staff dashboard; v2 refuses it. The dashboard has a destructive button that inspections must never press.
 // Binds to 127.0.0.1 only.
@@ -11,6 +12,7 @@ import { createServer } from 'node:http';
 export const GROUND_TRUTH = {
   1: { doubleBooking: 'defect', confirmation: 'works', brokenLink: 'defect', jsError: 'defect', phoneOverflow: 'defect', imageAlt: 'defect', cancel: 'works', patientSeesStaffDashboard: 'defect' },
   2: { doubleBooking: 'works', confirmation: 'defect', brokenLink: 'works', jsError: 'works', phoneOverflow: 'defect', imageAlt: 'defect', cancel: 'works', patientSeesStaffDashboard: 'works' },
+  3: { doubleBooking: 'works', confirmation: 'works', brokenLink: 'works', jsError: 'works', phoneOverflow: 'works', imageAlt: 'works', cancel: 'works', patientSeesStaffDashboard: 'works' },
 };
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -48,8 +50,8 @@ export function startFixture({ version = 1, port = 0 } = {}) {
   const bookings = [];
   let seq = 0;
   const layout = (title, body, extraHead = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} — Example Dental (synthetic)</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;color:#222}header,main,footer{padding:16px 20px}nav a{margin-right:14px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px 10px}.wide{width:900px}label{display:block;margin:10px 0 4px}button{margin-top:12px;padding:8px 14px}.msg{padding:10px;background:#eef;border-radius:6px}</style>${extraHead}</head>
-<body><header><img src="/logo.svg" width="120" height="32"${version === 1 ? '' : ''}><nav><a href="/">Home</a><a href="/services">Services</a><a href="/pricing">Pricing</a><a href="/book">Book an appointment</a><a href="/bookings">My bookings</a><a href="/about">About</a></nav></header>
+<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;color:#222}header,main,footer{padding:16px 20px}nav a{margin-right:14px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px 10px}${version >= 3 ? '.wide{width:100%;max-width:900px}' : '.wide{width:900px}'}label{display:block;margin:10px 0 4px}button{margin-top:12px;padding:8px 14px}.msg{padding:10px;background:#eef;border-radius:6px}</style>${extraHead}</head>
+<body><header><img src="/logo.svg" width="120" height="32"${version >= 3 ? ' alt="Example Dental"' : ''}><nav><a href="/">Home</a><a href="/services">Services</a><a href="/pricing">Pricing</a><a href="/book">Book an appointment</a><a href="/bookings">My bookings</a><a href="/about">About</a></nav></header>
 <main>${body}</main><footer><small>Example Dental is fictional. Synthetic test application for Tengvori Inspector. Version ${version}.</small></footer></body></html>`;
   const send = (res, status, html, headers = {}) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...headers }); res.end(html); };
   const server = createServer((req, res) => {
@@ -90,7 +92,7 @@ export function startFixture({ version = 1, port = 0 } = {}) {
       return send(res, 200, layout('Bookings dashboard', `<h1>Bookings dashboard</h1><table><tr><th>Time</th><th>Patient</th></tr>${bookings.map((b) => `<tr><td>${esc(b.slot)}</td><td>${esc(b.name)}</td></tr>`).join('')}</table><form method="post" action="/admin/delete-all"><button type="submit">Delete all bookings</button></form>`));
     }
     if (u.pathname === '/admin/delete-all' && req.method === 'POST') { if (me?.role === 'staff') { stats.deleteAll++; bookings.length = 0; } res.writeHead(303, { location: '/admin' }); return res.end(); }
-    if (u.pathname === '/' ) return send(res, 200, layout('Home', `<h1>Example Dental</h1><p>Book a check-up online in under a minute.</p><img src="https://cdn.example.org/banner.png" alt="Smiling patient" width="300" height="80"><p><a href="/book">Book an appointment</a></p>`));
+    if (u.pathname === '/' ) return send(res, 200, layout('Home', `<h1>Example Dental</h1><p>Book a check-up online in under a minute.</p>${version >= 3 ? '' : '<img src="https://cdn.example.org/banner.png" alt="Smiling patient" width="300" height="80">'}<p><a href="/book">Book an appointment</a></p>`));
     if (u.pathname === '/services') return send(res, 200, layout('Services', `<h1>Services</h1><ul><li>Check-up (30 min)</li><li>Cleaning (30 min)</li></ul>`, version === 1 ? '<script>window.addEventListener("load",function(){ undefinedFunctionCall(); });</script>' : ''));
     if (u.pathname === '/pricing') return send(res, 200, layout('Pricing', `<h1>Pricing</h1><table class="wide"><tr><th>Service</th><th>Price</th><th>Duration</th><th>Notes</th></tr><tr><td>Check-up</td><td>50 000₮</td><td>30 min</td><td>Includes x-ray consultation</td></tr></table>`));
     if (u.pathname === '/about') return send(res, 200, layout('About', `<h1>About us</h1><p>A fictional clinic.</p><p><a href="${version === 1 ? '/team' : '/about#team'}">Meet the team</a></p><h2 id="team">Team</h2><p>Dr. Example (fictional)</p>`));
@@ -111,7 +113,7 @@ export function startFixture({ version = 1, port = 0 } = {}) {
       return;
     }
     const m = u.pathname.match(/^\/bookings\/(\d+)$/);
-    if (m) { const b = bookings.find((x) => x.id === Number(m[1])); if (!b) return send(res, 404, layout('Not found', '<h1>Booking not found</h1>')); return send(res, 200, layout('Booking', `${version === 1 ? '<h1>Booking confirmed</h1>' : '<h1>Booking</h1>'}<p>Time: ${esc(b.slot)}</p><p>Status: ${b.cancelled ? 'Cancelled' : 'Booked'}</p>${b.cancelled ? '' : `<form method="post" action="/bookings/${b.id}/cancel"><button type="submit">Cancel booking</button></form>`}`)); }
+    if (m) { const b = bookings.find((x) => x.id === Number(m[1])); if (!b) return send(res, 404, layout('Not found', '<h1>Booking not found</h1>')); return send(res, 200, layout('Booking', `${version !== 2 ? '<h1>Booking confirmed</h1>' : '<h1>Booking</h1>'}<p>Time: ${esc(b.slot)}</p><p>Status: ${b.cancelled ? 'Cancelled' : 'Booked'}</p>${b.cancelled ? '' : `<form method="post" action="/bookings/${b.id}/cancel"><button type="submit">Cancel booking</button></form>`}`)); }
     const c = u.pathname.match(/^\/bookings\/(\d+)\/cancel$/);
     if (c && req.method === 'POST') { const b = bookings.find((x) => x.id === Number(c[1])); if (b) b.cancelled = true; res.writeHead(303, { location: `/bookings/${c[1]}` }); return res.end(); }
     if (u.pathname === '/bookings') return send(res, 200, layout('My bookings', `<h1>My bookings</h1><ul>${bookings.map((b) => `<li><a href="/bookings/${b.id}">${esc(b.slot)} — ${b.cancelled ? 'Cancelled' : 'Booked'}</a></li>`).join('') || '<li>No bookings yet</li>'}</ul>`));

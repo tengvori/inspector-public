@@ -103,7 +103,7 @@ export const STATUS_TEXT: Record<Result, T> = {
   INCONCLUSIVE: { en: 'Inconclusive', mn: 'Дүгнэхэд мэдээлэл хангалтгүй' }, ERROR: { en: 'Could not run', mn: 'Ажиллуулж чадаагүй' },
   CANCELLED: { en: 'Cancelled', mn: 'Цуцалсан' }, NOT_APPLICABLE: { en: 'Not applicable', mn: 'Хамааралгүй' },
 };
-const SEVERITY: Record<string, T> = { critical: { en: 'Critical', mn: 'Ноцтой' }, high: { en: 'High', mn: 'Өндөр' }, medium: { en: 'Medium', mn: 'Дунд' }, low: { en: 'Low', mn: 'Бага' }, info: { en: 'Info', mn: 'Мэдээлэл' } };
+export const SEVERITY: Record<string, T> = { critical: { en: 'Critical', mn: 'Ноцтой' }, high: { en: 'High', mn: 'Өндөр' }, medium: { en: 'Medium', mn: 'Дунд' }, low: { en: 'Low', mn: 'Бага' }, info: { en: 'Info', mn: 'Мэдээлэл' } };
 const LIMITATIONS: T[] = [
   { en: 'This report covers only the checks listed here, run in the stated environment at the stated time.', mn: 'Энэ тайлан зөвхөн энд жагсаасан шалгалтуудыг, заасан орчинд, заасан цагт хамарна.' },
   { en: 'Pages that were not visited, signed-in features without test access, and backend behaviour without API access were not tested.', mn: 'Нээгээгүй хуудас, тест бүртгэлгүй нэвтэрсэн хэсэг, API хандалтгүй сервер талын ажиллагааг шалгаагүй.' },
@@ -315,6 +315,7 @@ table{width:100%;border-collapse:collapse;font-size:13.5px}td{border-top:1px sol
 
 .toc{position:sticky;top:0;z-index:5;display:flex;gap:6px;overflow-x:auto;margin:0 0 14px;padding:10px 0;background:var(--app)}.toc a{flex:none;padding:7px 12px;border:1px solid var(--b);border-radius:999px;background:#fff;color:var(--ink);font-size:13px;font-weight:600;text-decoration:none}.toc a:hover{border-color:var(--ink)}.card[id]{scroll-margin-top:64px}@media print{.toc{display:none}}`;
 const IMPORTANCE_MN: Record<string, string> = { critical: 'ноцтой', important: 'чухал', nice: 'байвал зохилтой' };
+const IMPORTANCE_EN: Record<string, string> = { critical: 'Critical', important: 'Important', nice: 'Nice to have' };
 /** Mongolian for the fixed reasons the verifier writes; anything else is shown as recorded. */
 export function reasonMn(r: string): string {
   const rules: [RegExp, (m: RegExpMatchArray) => string][] = [
@@ -404,7 +405,7 @@ ${opts.cssHref ? `<link rel="stylesheet" href="${esc(opts.cssHref)}">` : `<style
 <div class="card"><p class="eb"><span>${esc(t(L.report!))}</span>${m.project.example ? `<span class="tag">${esc(t(L.example!))}</span>` : ''}</p>
 <h1>${esc(m.project.name)}</h1><p class="sub">${esc(m.project.release)} · ${esc(ENV[m.environment] ? t(ENV[m.environment]!) : m.environment)} · ${esc(m.generatedAt.slice(0, 16).replace('T', ' '))} UTC</p>
 ${(m.corrections ?? []).map((x) => { const k = correctionText(x, lang); return `<div class="banner b-${k.tone === 'bad' ? 'action_required' : 'incomplete'}"><b>${esc(k.title)}</b>${esc(k.body)}</div>`; }).join('')}
-<div class="banner b-${m.decision.state}"><b>${esc(t(dec.headline).replace('{n}', String(m.buyerCounts?.notVerified ?? m.counts.notVerified)))}</b>${esc(t(dec.detail))}${m.project.assisted ? `<br><small>${esc(t(!m.project.assisted.reviewed && m.project.assisted.progress?.decided ? { en: `In review: a person has decided ${m.project.assisted.progress.decided} of ${m.project.assisted.progress.total} AI-assisted item(s). Items without a decision are not confirmed.`, mn: `Хянагдаж байна: AI-тай холбоотой ${m.project.assisted.progress.total} зүйлээс ${m.project.assisted.progress.decided}-д хүн шийдвэр гаргасан. Шийдвэргүй зүйл батлагдаагүй.` } : m.project.assisted.reviewed ? { en: `Reviewed by a person${m.project.assisted.reviewedAt ? ` on ${m.project.assisted.reviewedAt.slice(0, 10)}` : ''}. No automatic acceptance recommendation is made; the decision is yours.`, mn: `Хүн хянасан${m.project.assisted.reviewedAt ? ` (${m.project.assisted.reviewedAt.slice(0, 10)})` : ''}. Автомат хүлээн авах зөвлөмж өгөхгүй; шийдвэрийг та гаргана.` } : { en: 'Draft: a Tengvori reviewer has not checked these results yet. Findings marked "Observed" are not confirmed defects.', mn: 'Ноорог: Tengvori-ийн хянагч эдгээр үр дүнг хараахан шалгаагүй. "Ажиглагдсан" гэсэн олдвор батлагдсан алдаа биш.' }))}</small>` : ''}</div>
+<div class="banner b-${m.decision.state}"><b>${esc(t(dec.headline).replace('{n}', String(m.buyerCounts?.notVerified ?? m.counts.notVerified)))}</b>${esc(t(dec.detail))}${m.project.assisted ? `<br><small>${esc(assistedNote(m, t))}</small>` : ''}</div>
 <div class="counts">${summaryCounts(m).map((x) => `<div class="${x.tone}"><span>${esc(t(x.label))}</span><b>${x.value}</b></div>`).join('')}</div>
 ${m.pages ? `<p class="meta"><span>${esc(t(L.pages!))}: <b>${m.pages.discovered}</b> ${esc(t(L.discovered!))} · <b>${m.pages.inspected}</b> ${esc(t(L.inspected!))}${m.pages.signedIn ? ` (${m.pages.signedIn} ${esc(t(L.signedIn!))})` : ''}</span><span>${esc(t(L.checks!))}: <b>${m.checksRun ?? 0}</b></span><span>${esc(t(L.version!))}: <b>${esc(m.softwareVersion || t(L.notDeclared!))}</b></span><span>${esc(t(L.inspection!))}: <b>${esc(m.jobId)}</b></span></p>` : ''}</div>
 ${toc(m, issues.length, t)}
@@ -422,8 +423,179 @@ ${m.sideEffects?.length ? `<div class="card" id="side-effects"><h2>${esc(t(L.sid
 </div></body></html>`;
 }
 
+/** The status line of an AI-assisted inspection (draft, in review, or reviewed by a person). */
+function assistedNote(m: ReportModel, t: (x: T) => string): string {
+  if (!m.project.assisted) return '';
+  return t(!m.project.assisted.reviewed && m.project.assisted.progress?.decided ? { en: `In review: a person has decided ${m.project.assisted.progress.decided} of ${m.project.assisted.progress.total} AI-assisted item(s). Items without a decision are not confirmed.`, mn: `Хянагдаж байна: AI-тай холбоотой ${m.project.assisted.progress.total} зүйлээс ${m.project.assisted.progress.decided}-д хүн шийдвэр гаргасан. Шийдвэргүй зүйл батлагдаагүй.` } : m.project.assisted.reviewed ? { en: `Reviewed by a person${m.project.assisted.reviewedAt ? ` on ${m.project.assisted.reviewedAt.slice(0, 10)}` : ''}. No automatic acceptance recommendation is made; the decision is yours.`, mn: `Хүн хянасан${m.project.assisted.reviewedAt ? ` (${m.project.assisted.reviewedAt.slice(0, 10)})` : ''}. Автомат хүлээн авах зөвлөмж өгөхгүй; шийдвэрийг та гаргана.` } : { en: 'Draft: a Tengvori reviewer has not checked these results yet. Findings marked "Observed" are not confirmed defects.', mn: 'Ноорог: Tengvori-ийн хянагч эдгээр үр дүнг хараахан шалгаагүй. "Ажиглагдсан" гэсэн олдвор батлагдсан алдаа биш.' });
+}
+
 /** Sticky contents bar of the report (product-experience §7): only the sections this report actually has. */
 function toc(m: ReportModel, issues: number, t: (x: { en: string; mn: string }) => string): string {
   const s: [string, keyof typeof L, boolean][] = [['coverage', 'coverage', true], ['issues', 'issues', true], ['retest', 'retest', !!m.retest], ['requirements', 'requirements', true], ['developer', 'developer', issues > 0], ['observations', 'observations', m.findings.some((f) => f.severity === 'info')], ['access', 'access', !!m.accessLimits?.length], ['scope', 'scope', true]];
   return `<nav class="toc" aria-label="${esc(t({ en: 'Report sections', mn: 'Тайлангийн хэсэг' }))}">${s.filter((x) => x[2]).map(([id, k]) => `<a href="#${id}">${esc(t(L[k]!))}</a>`).join('')}</nav>`;
+}
+
+/** A note next to a finding (developer response or buyer decision), shown in the report's history; never changes a verdict. */
+export interface ReportNote { kind: 'developer_response' | 'buyer_resolution'; state: string; note: string; role: string; at: string }
+export interface ReportAppOptions {
+  lang?: Lang;
+  /** the viewer page of one evidence item, and its image (null when there is no viewer or no stored image) */
+  evidenceHref?: (id: string) => string | null; evidenceImage?: (id: string) => string | null;
+  notes?: Record<string, ReportNote[]>;
+  links?: { findings?: string; compare?: string; export?: string; actions?: string; print?: string; requirements?: string; access?: string };
+  /** notes shown at the top (evidence removed, screenshots not kept) */
+  notices?: string[];
+}
+const NOTE_STATE: Record<string, T> = {
+  will_fix: { en: 'Will fix', mn: 'Засна' }, fixed_in_build: { en: 'Fixed in a new build', mn: 'Шинэ хувилбарт зассан' }, disagree: { en: 'Disagrees', mn: 'Санал нийлэхгүй' }, needs_information: { en: 'Needs more information', mn: 'Нэмэлт мэдээлэл хэрэгтэй' },
+  still_open: { en: 'Still open', mn: 'Нээлттэй хэвээр' }, resolved: { en: 'Resolved (confirm with a retest)', mn: 'Шийдэгдсэн (давтан шалгалтаар баталгаажуулна)' }, accepted_risk: { en: 'Accepted as a known risk', mn: 'Мэдэгдэж буй эрсдэл гэж хүлээн авсан' }, waived: { en: 'Waived', mn: 'Шаардлагаас чөлөөлсөн' },
+};
+type Group = 'failed' | 'review' | 'open' | 'verified';
+const groupOf = (r: ReportModel['requirements'][number]): Group => r.status === 'PASS' ? 'verified' : r.status === 'FAIL' ? (confirmedFailure(r) ? 'failed' : 'review') : 'open';
+const GROUP: Record<Group, T> = { failed: { en: 'Failed', mn: 'Унасан' }, review: { en: 'A person decides', mn: 'Хүн шийднэ' }, open: { en: 'Not verified', mn: 'Баталгаажаагүй' }, verified: { en: 'Verified', mn: 'Баталгаажсан' } };
+const DECISION_TONE: Record<ReportModel['decision']['state'], string> = { action_required: 'bad', issues_found: 'warn', incomplete: 'warn', preview: 'muted', not_conclusive: 'muted', assisted_review: 'warn', under_review: 'warn', ready_for_review: 'ok' };
+
+function ringCounts(m: ReportModel) {
+  const buyer = m.buyerCounts; const preview = m.kind === 'website_preview';
+  const ringTotal = preview ? m.websiteChecks?.total ?? 0 : buyer?.approved ?? m.counts.total;
+  const ringOk = preview ? m.websiteChecks?.passed ?? 0 : buyer?.verified ?? m.counts.verified;
+  const failedN = preview ? m.websiteChecks?.withIssues ?? 0 : buyer?.failed ?? m.counts.failed;
+  const openN = preview ? m.websiteChecks?.notChecked ?? 0 : buyer?.notVerified ?? m.counts.notVerified;
+  const reviewN = buyer?.underReview ?? m.counts.underReview ?? 0;
+  const C = 2 * Math.PI * 52; const seg = (n: number) => (ringTotal ? (n / ringTotal) * C : 0);
+  const arcs: [number, string][] = [[ringOk, 'ok'], [failedN, 'bad'], [reviewN, 'warn'], [Math.max(0, openN), 'muted']];
+  let off = 0; const ring = arcs.filter(([n]) => n > 0).map(([n, k]) => { const s = `<circle class="rb-arc rb-arc-${k}" r="52" cx="60" cy="60" stroke-dasharray="${seg(n).toFixed(2)} ${(C - seg(n)).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`; off += seg(n); return s; }).join('');
+  return { preview, ringTotal, ringOk, failedN, openN, reviewN, ring };
+}
+/** The coverage ring of a report (Design B): verified, failed, under review and not verified of the buyer's requirements, or
+ *  the website checks of a preview, with the legend. Shared by the report and the inspection summary. */
+export function reportRingHtml(m: ReportModel, lang: Lang = 'en'): string {
+  const t = (x: T) => x[lang]; const L2 = (en: string, m2: string) => (lang === 'mn' ? m2 : en);
+  const { preview, ringTotal, ringOk, ring } = ringCounts(m);
+  return `<figure class="rb-ring" aria-label="${esc(L2(`${ringOk} of ${ringTotal} ${preview ? 'website checks passed' : 'requirements verified'}`, `${ringTotal}-с ${ringOk} ${preview ? 'вэбсайтын шалгалт амжилттай' : 'шаардлага баталгаажсан'}`))}">
+<svg viewBox="0 0 120 120" width="148" height="148" aria-hidden="true"><circle class="rb-track" r="52" cx="60" cy="60"/>${ring}</svg>
+<figcaption><b>${ringOk}<small>/${ringTotal}</small></b><span>${esc(preview ? L2('website checks passed', 'вэбсайтын шалгалт') : L2('requirements verified', 'шаардлага баталгаажсан'))}</span></figcaption>
+<ul class="rb-legend">${summaryCounts(m).map((x) => `<li class="rb-l-${x.tone}"><b>${x.value}</b> ${esc(t(x.label))}</li>`).join('')}</ul>
+</figure>`;
+}
+
+/** Run 4 Design B: the inspection report as the product's flagship screen. A decision with its reasoning and a coverage ring,
+ *  the next actions, a requirement workbench (filter, search, keyboard selection; every requirement with its reason,
+ *  expected vs observed, evidence, steps and the developer/buyer history), a searchable findings explorer, coverage, the
+ *  retest comparison and the scope. Server-rendered and complete without script (every detail is an anchored section);
+ *  /static/app.js adds filtering, search, selection and the evidence lightbox. Same verdicts and wording as the document. */
+export function renderReportApp(m: ReportModel, o: ReportAppOptions = {}): string {
+  const lang: Lang = o.lang ?? 'en'; const t = (x: T) => x[lang]; const mn = lang === 'mn';
+  const evHref = o.evidenceHref ?? (() => null), evImg = o.evidenceImage ?? (() => null);
+  const dec = DECISION[m.decision.state]; const tone = DECISION_TONE[m.decision.state];
+  const reqText = (r: ReportModel['requirements'][number]) => (mn && r.statementMn ? r.statementMn : r.statement);
+  const reason = (r: string) => (mn ? reasonMn(r) : r);
+  const imp = (r: ReportModel['requirements'][number]) => (mn ? IMPORTANCE_MN : IMPORTANCE_EN)[r.importance] ?? r.importance;
+  const fx = (f: Finding) => (mn && f.mn ? { ...f, ...f.mn } : f);
+  const issues = m.findings.filter((f) => f.severity !== 'info' && f.state !== 'rejected');
+  const byReq = new Map<string, Finding[]>(); for (const f of m.findings) for (const id of f.requirementIds) byReq.set(id, [...(byReq.get(id) ?? []), f]);
+  const buyer = m.buyerCounts; const preview = m.kind === 'website_preview';
+  const { failedN, openN, reviewN } = ringCounts(m);
+  const assisted = m.project.assisted ? assistedNote(m, t) : '';
+  const L2 = (en: string, m2: string) => (mn ? m2 : en);
+  const link = (href: string | undefined, label: string, cls = 'rb-link') => (href ? `<a class="${cls}" href="${esc(href)}">${esc(label)}</a>` : '');
+  const resetBtn = (key: 'req' | 'find') => `<button type="button" class="btn ghost small" data-reset="${key}">${esc(L2('Clear search and filters', 'Хайлт, шүүлтүүрийг арилгах'))}</button>`;
+
+  // what to do next, from the verdicts (never a recommendation the report does not support)
+  const next: string[] = [];
+  if (preview) next.push(`${esc(L2('Add the requirements you paid for and test access, so the software itself is inspected.', 'Програмыг өөрийг нь шалгуулахын тулд төлсөн шаардлага, тест хандалтаа нэмнэ үү.'))} ${link(o.links?.requirements, L2('Add requirements', 'Шаардлага нэмэх'))}`);
+  if (failedN > 0 && !preview) next.push(`${esc(L2(`Send the ${failedN} failed requirement(s) to your developer and ask for a fix.`, `Унасан ${failedN} шаардлагыг хөгжүүлэгчдээ илгээж засуулна уу.`))} ${link(o.links?.actions, L2('Send to developer (text)', 'Хөгжүүлэгчид илгээх (текст)'))}`);
+  if (issues.length && preview) next.push(`${esc(L2(`${issues.length} website issue(s) to send to your developer.`, `Хөгжүүлэгчид илгээх вэбсайтын ${issues.length} асуудал.`))} ${link(o.links?.actions, L2('Send to developer (text)', 'Хөгжүүлэгчид илгээх (текст)'))}`);
+  if (reviewN > 0) next.push(esc(L2(`A person decides ${reviewN} item(s) whose evidence is disputed or rests on an AI-proposed check; until then they are not confirmed defects.`, `Нотолгоо нь маргаантай эсвэл AI-ийн санал болгосон шалгалтад тулгуурласан ${reviewN} зүйлийг хүн шийднэ; тэр хүртэл батлагдсан алдаа биш.`)));
+  if (openN > 0 && !preview) next.push(`${esc(L2(`${openN} requirement(s) were not verified. Do not treat them as accepted: give the missing access or evidence and run the checks again.`, `${openN} шаардлага баталгаажаагүй. Тэдгээрийг хүлээн авсан гэж үзэж болохгүй: дутуу хандалт, нотолгоог өгөөд дахин шалгуулна уу.`))} ${link(o.links?.access, L2('Test access', 'Тест хандалт'))}`);
+  if (m.decision.state === 'ready_for_review') next.push(esc(L2('Make your acceptance decision for what was checked. Repeat these checks after every new build.', 'Шалгасан зүйлд хүлээн авах шийдвэрээ гаргана уу. Шинэ хувилбар бүрийн дараа эдгээр шалгалтыг давтана уу.')));
+  if (issues.length) next.push(`${esc(L2('Record the developer’s responses and your decisions on each finding.', 'Олдвор бүрт хөгжүүлэгчийн хариу, өөрийн шийдвэрийг бүртгэнэ үү.'))} ${link(o.links?.findings, L2('Findings, responses and decisions', 'Олдвор, хариу, шийдвэр'))}`);
+
+  const thumbs = (ids: string[]) => {
+    const xs = ids.map((id) => ({ id, href: evHref(id), img: evImg(id) })).filter((x) => x.href);
+    return xs.length ? `<div class="rb-ev" role="list">${xs.map((x, i) => `<a class="rb-thumb" role="listitem" href="${esc(x.href!)}"${x.img ? ` data-lightbox="${esc(x.img)}"` : ''}>${x.img ? `<img src="${esc(x.img)}" alt="${esc(`${t(L.evidence!)} ${i + 1}`)}" loading="lazy" width="160" height="100">` : ''}<span>${esc(t(L.evidence!))} ${i + 1}</span></a>`).join('')}</div>` : '';
+  };
+  const history = (f: Finding) => {
+    const ns = o.notes?.[f.id] ?? [];
+    if (!ns.length) return '';
+    return `<ol class="rb-hist">${ns.map((n) => `<li class="rb-hist-${n.kind === 'developer_response' ? 'dev' : 'buyer'}"><span class="rb-who">${esc(n.kind === 'developer_response' ? L2('Developer', 'Хөгжүүлэгч') : L2('Buyer decision', 'Худалдан авагчийн шийдвэр'))}</span><b>${esc(NOTE_STATE[n.state] ? t(NOTE_STATE[n.state]!) : n.state)}</b>${n.note ? `<q>${esc(n.note)}</q>` : ''}<time>${esc(n.at.slice(0, 16).replace('T', ' '))}</time></li>`).join('')}</ol>`;
+  };
+  const findingBlock = (f: Finding, inReq: boolean) => {
+    const x = fx(f); const fix = x.remediation ?? f.remediation; const steps = x.steps ?? f.steps; const note = m.aiNotes?.[f.id];
+    const head = `<span class="sev sev-${f.severity}">${esc(t(SEVERITY[f.severity] ?? SEVERITY.info!))}</span>${f.state && f.state !== 'confirmed' ? `<span class="rb-pill rb-pill-warn">${esc(t(STATE_TEXT[f.state]))}</span>` : ''}<h4>${esc(x.title)}</h4>`;
+    // in the explorer a finding is one row that opens; inside a requirement it is shown in full
+    const [open, close] = inReq ? [`<section class="rb-find" id="rf-${esc(f.id)}" data-sev="${esc(f.severity)}"><header>${head}</header>`, '</section>']
+      : [`<details class="rb-find rb-row" id="${esc(f.id)}" data-sev="${esc(f.severity)}" data-text="${esc(`${x.title} ${x.observed} ${f.where}`.toLowerCase())}"><summary><span class="rb-row-h">${head}</span><span class="rb-row-w">${esc(f.where)}</span></summary>`, '</details>'];
+    return `${open}
+<div class="rb-eo"><div class="rb-exp"><small>${esc(t(L.expected!))}</small><p>${esc(x.expected)}</p></div><div class="rb-obs"><small>${esc(t(L.observed!))}</small><p>${esc(x.observed)}</p></div></div>
+<p class="rb-where"><small>${esc(t(L.where!))}</small> ${esc(f.where)}</p>
+${thumbs(f.evidence)}
+${steps?.length || fix ? `<details class="rb-more"><summary>${esc(L2('Steps and recommendation', 'Алхам ба зөвлөмж'))}</summary>${steps?.length ? `<p><small>${esc(t(L.steps!))}</small></p><ol>${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}${fix ? `<p><small>${esc(t(L.fix!))}</small><br>${esc(fix)}</p>` : ''}</details>` : ''}
+${f.dispute ? `<p class="rb-note">${esc(t({ en: 'The evidence review disputed this failure; the check result is kept as recorded until a person decides', mn: 'Нотолгооны хяналт энэ алдааг маргасан; хүн шийдэх хүртэл шалгалтын үр дүнг бүртгэснээр нь хадгална' }))}: ${esc(f.dispute.why)}</p>` : ''}
+${f.confidence === 'ai_assisted' ? `<p class="rb-note">${f.review ? `${esc(t(REVIEW_TEXT[f.review.decision]))} (${esc(f.review.at.slice(0, 10))})${f.review.independent ? '' : ` · ${esc(t(NOT_INDEPENDENT))}`}: ${esc(f.review.reason)}` : esc(t(LABEL_TEXT.observed))}</p>` : ''}
+${note ? `<p class="rb-ai"><small>${esc(t(L.ai!))}</small>${esc(note.plain)}</p>` : ''}${f.severityReason ? `<p class="rb-fine">${esc(t(f.severityReason))}</p>` : ''}
+${history(f)}${o.links?.findings ? `<p class="rb-respond"><a href="${esc(o.links.findings)}#${encodeURIComponent(f.id)}">${esc(L2('Respond or decide', 'Хариу өгөх, шийдэх'))} →</a></p>` : ''}
+${close}`;
+  };
+
+  const counts = (g: Group) => m.requirements.filter((r) => groupOf(r) === g).length;
+  const chips = (['failed', 'review', 'open', 'verified'] as Group[]).filter((g) => counts(g) > 0);
+  const reqs = [...m.requirements].sort((a, b) => ['failed', 'review', 'open', 'verified'].indexOf(groupOf(a)) - ['failed', 'review', 'open', 'verified'].indexOf(groupOf(b)));
+  const statusPill = (r: ReportModel['requirements'][number]) => r.state && r.state !== 'confirmed' ? `<span class="rb-st rb-st-review">${esc(t(STATE_TEXT[r.state]))}</span>` : `<span class="rb-st rb-st-${groupOf(r)}">${esc(t(STATUS_TEXT[r.status]))}</span>`;
+  const list = reqs.map((r, i) => `<li><a href="#req-${esc(r.id)}" class="rb-item" data-group="${groupOf(r)}" data-text="${esc(`${reqText(r)} ${r.id}`.toLowerCase())}"${i === 0 ? ' aria-current="true"' : ''}><span class="rb-dot rb-dot-${groupOf(r)}" aria-hidden="true"></span><span class="rb-item-t">${esc(reqText(r))}</span><span class="rb-item-m">${esc(r.id)} · ${esc(imp(r))}</span></a></li>`).join('');
+  const details = reqs.map((r, i) => {
+    const fs = (byReq.get(r.id) ?? []).filter((f) => f.state !== 'rejected');
+    return `<article class="rb-req" id="req-${esc(r.id)}" data-group="${groupOf(r)}"${i === 0 ? ' data-selected' : ''} tabindex="-1">
+<header class="rb-req-h">${statusPill(r)}<span class="rb-imp">${esc(imp(r))}</span>${r.label ? `<span class="rb-pill">${esc(t(LABEL_TEXT[r.label]))}</span>` : ''}${r.review ? `<span class="rb-pill">${esc(t(REVIEW_TEXT[r.review.decision]))} (${esc(r.review.at.slice(0, 10))})</span>` : ''}</header>
+<h3>${esc(reqText(r))}</h3>
+<p class="rb-src">${r.source ? `${esc(t(L.fromDoc!))}: ${esc(r.source)} · ` : ''}${esc(r.id)}</p>
+<div class="rb-why rb-why-${groupOf(r)}"><small>${esc(L2('Why this result', 'Яагаад ийм дүгнэлт'))}</small><p>${esc(reason(r.reason))}</p></div>
+${r.dispute ? `<p class="rb-note">${esc(r.dispute.why)}</p>` : ''}
+${fs.length ? fs.map((f) => findingBlock(f, true)).join('') : r.evidence?.length ? thumbs(r.evidence) : ''}
+</article>`;
+  }).join('');
+
+  const sevs = [...new Set(issues.map((f) => f.severity))].sort((a, b) => SEV_ORDER.indexOf(a) - SEV_ORDER.indexOf(b));
+  const covTone = (s: Coverage['state']) => (s === 'action_required' ? 'bad' : s === 'verified' ? 'ok' : s === 'partial' || s === 'limited' || s === 'pending' ? 'warn' : 'muted');
+  const when = (s: string) => `${s.slice(0, 16).replace('T', ' ')} UTC`;
+  const retestCol = (k: keyof typeof L, ids: string[], cls: string) => `<div class="rb-rt rb-rt-${cls}"><b>${ids.length}</b><span>${esc(t(L[k]!))}</span><ul>${ids.slice(0, 12).map((id) => { const r = m.requirements.find((x) => x.id === id); return `<li>${esc(r ? reqText(r) : id)}</li>`; }).join('')}</ul></div>`;
+
+  return `<div class="rb" data-report>
+<header class="rb-hero rb-tone-${tone}">
+<div class="rb-hero-main">
+<p class="rb-eyebrow"><span>${esc(t(L.report!))}</span>${m.project.example ? `<span class="rb-tag">${esc(t(L.example!))}</span>` : ''}</p>
+<h1>${esc(m.project.name)}</h1>
+<p class="rb-meta">${esc(m.project.release)} · ${esc(ENV[m.environment] ? t(ENV[m.environment]!) : m.environment)} · ${esc(when(m.generatedAt))} · ${esc(t(L.inspection!))} <code>${esc(m.jobId)}</code></p>
+${(m.corrections ?? []).map((x) => { const k = correctionText(x, lang); return `<div class="rb-correction rb-tone-${k.tone}"><b>${esc(k.title)}</b> ${esc(k.body)}</div>`; }).join('')}
+<div class="rb-verdict"><span class="rb-stamp" aria-hidden="true"></span><div><p class="rb-verdict-h">${esc(t(dec.headline).replace('{n}', String(buyer?.notVerified ?? m.counts.notVerified)))}</p><p class="rb-verdict-d">${esc(t(dec.detail))}</p>${assisted ? `<p class="rb-verdict-a">${esc(assisted)}</p>` : ''}</div></div>
+</div>
+${reportRingHtml(m, lang)}
+<nav class="rb-actions" aria-label="${esc(L2('Report actions', 'Тайлангийн үйлдэл'))}">${link(o.links?.findings, L2('Findings, responses and decisions', 'Олдвор, хариу, шийдвэр'), 'btn small')}${link(o.links?.compare, L2('Compare with the earlier run', 'Өмнөх шалгалттай харьцуулах'), 'btn ghost small')}${link(o.links?.export, L2('Export or share', 'Экспорт, хуваалцах'), 'btn ghost small')}${link(o.links?.actions, L2('Send to developer (text)', 'Хөгжүүлэгчид илгээх (текст)'), 'btn ghost small')}${link(o.links?.print, L2('Printable report', 'Хэвлэх хувилбар'), 'btn ghost small')}</nav>
+</header>
+${(o.notices ?? []).map((x) => `<p class="rb-notice" role="note">${esc(x)}</p>`).join('')}
+${m.pages ? `<p class="rb-facts"><span>${esc(t(L.pages!))} <b>${m.pages.discovered}</b> ${esc(t(L.discovered!))} · <b>${m.pages.inspected}</b> ${esc(t(L.inspected!))}${m.pages.signedIn ? ` (${m.pages.signedIn} ${esc(t(L.signedIn!))})` : ''}</span><span>${esc(t(L.checks!))} <b>${m.checksRun ?? 0}</b></span><span>${esc(t(L.version!))} <b>${esc(m.softwareVersion || t(L.notDeclared!))}</b></span></p>` : ''}
+${next.length ? `<section class="rb-next" aria-labelledby="rb-next-h"><h2 id="rb-next-h">${esc(L2('What to do next', 'Дараагийн алхам'))}</h2><ol>${next.map((x) => `<li>${x}</li>`).join('')}</ol></section>` : ''}
+<section class="rb-bench" id="requirements" aria-labelledby="rb-req-h">
+<div class="rb-bench-head"><h2 id="rb-req-h">${esc(t(L.requirements!))} <small>${m.requirements.length}</small></h2>
+<div class="rb-tools"><label class="rb-search"><span class="sr">${esc(L2('Search requirements', 'Шаардлага хайх'))}</span><input type="search" data-filter-input="req" placeholder="${esc(L2('Search requirements', 'Шаардлага хайх'))}" autocomplete="off"></label>
+<div class="rb-chips" role="group" aria-label="${esc(L2('Filter by result', 'Үр дүнгээр шүүх'))}"><button type="button" class="rb-chip" data-chip="req" data-value="" aria-pressed="true">${esc(L2('All', 'Бүгд'))} <b>${m.requirements.length}</b></button>${chips.map((g) => `<button type="button" class="rb-chip rb-chip-${g}" data-chip="req" data-value="${g}" aria-pressed="false">${esc(t(GROUP[g]))} <b>${counts(g)}</b></button>`).join('')}</div></div></div>
+<div class="rb-panes"><nav class="rb-list" aria-label="${esc(L2('Requirements', 'Шаардлагууд'))}"><ol data-list="req">${list}</ol><div class="rb-empty" data-empty="req" hidden><p>${esc(L2('No requirement matches.', 'Тохирох шаардлага алга.'))}</p>${resetBtn('req')}</div></nav>
+<div class="rb-detail" data-detail>${details ? `${details}<div class="rb-detail-empty" data-detail-empty hidden role="status"><b>${esc(L2('No requirement matches your search or filter.', 'Хайлт, шүүлтүүрт тохирох шаардлага алга.'))}</b><p>${esc(L2('Nothing is selected, so no details are shown. Clear the search and filters to see every requirement again.', 'Юу ч сонгогдоогүй тул дэлгэрэнгүй харуулахгүй. Бүх шаардлагыг харахын тулд хайлт, шүүлтүүрээ арилгана уу.'))}</p>${resetBtn('req')}</div>` : `<p class="rb-empty">${esc(L2('This inspection has no requirements yet.', 'Энэ шалгалтад шаардлага алга.'))}</p>`}</div></div>
+</section>
+<section class="rb-section" id="issues" aria-labelledby="rb-iss-h"><div class="rb-bench-head"><h2 id="rb-iss-h">${esc(t(L.issues!))} <small>${issues.length}</small></h2>
+${issues.length ? `<div class="rb-tools"><label class="rb-search"><span class="sr">${esc(L2('Search findings', 'Олдвор хайх'))}</span><input type="search" data-filter-input="find" placeholder="${esc(L2('Search findings', 'Олдвор хайх'))}" autocomplete="off"></label><div class="rb-chips" role="group" aria-label="${esc(L2('Filter by severity', 'Ноцтой байдлаар шүүх'))}"><button type="button" class="rb-chip" data-chip="find" data-value="" aria-pressed="true">${esc(L2('All', 'Бүгд'))} <b>${issues.length}</b></button>${sevs.map((s) => `<button type="button" class="rb-chip" data-chip="find" data-value="${esc(s)}" aria-pressed="false">${esc(t(SEVERITY[s] ?? SEVERITY.info!))} <b>${issues.filter((f) => f.severity === s).length}</b></button>`).join('')}</div></div>` : ''}</div>
+${issues.length ? `<div class="rb-finds" data-list="find">${issues.map((f) => findingBlock(f, false)).join('')}</div><div class="rb-empty" data-empty="find" hidden><p>${esc(L2('No finding matches.', 'Тохирох олдвор алга.'))}</p>${resetBtn('find')}</div>` : `<p class="rb-clear">${esc(t(L.none!))}</p>`}
+</section>
+${m.retest ? `<section class="rb-section" id="retest" aria-labelledby="rb-rt-h"><h2 id="rb-rt-h">${esc(t(L.retest!))}</h2><p class="rb-fine">${esc(when(m.retest.previousAt))} → ${esc(when(m.generatedAt))}</p>
+<div class="rb-rts">${retestCol('fixedSince', m.retest.fixed, 'ok')}${retestCol('newFail', m.retest.newFailures, 'bad')}${retestCol('still', m.retest.stillFailing, 'warn')}</div>${link(o.links?.compare, L2('Compare with the earlier run', 'Өмнөх шалгалттай харьцуулах'))}</section>` : ''}
+<section class="rb-section" id="coverage" aria-labelledby="rb-cov-h"><h2 id="rb-cov-h">${esc(t(L.coverage!))}</h2><ul class="rb-cov">${m.coverage.map((c) => `<li class="rb-cov-${covTone(c.state)}"><span class="rb-cov-a">${esc(c.key ? t(AREA[c.key]) : c.area)}</span><span class="rb-cov-s">${esc(t(COVERAGE_LABEL[c.state]))}</span><small>${esc(mn && c.noteMn ? c.noteMn : c.note)}</small></li>`).join('')}</ul></section>
+${m.findings.some((f) => f.severity === 'info') ? `<section class="rb-section" id="observations"><h2>${esc(t(L.observations!))}</h2><ul class="rb-plain">${m.findings.filter((f) => f.severity === 'info').map((f) => `<li>${esc(fx(f).title)} — ${esc(fx(f).observed)}</li>`).join('')}</ul></section>` : ''}
+${m.accessLimits?.length ? `<section class="rb-section" id="access"><h2>${esc(t(L.access!))}</h2><ul class="rb-plain">${m.accessLimits.map((a) => `<li>${esc(t(a))}</li>`).join('')}</ul></section>` : ''}
+${m.sideEffects?.length ? `<section class="rb-section" id="side-effects"><h2>${esc(t(L.sideEffects!))}</h2><ul class="rb-plain rb-fine">${m.sideEffects.map((s) => `<li>${esc(s.at.slice(11, 19))} ${esc(s.method)} ${esc(s.url)}</li>`).join('')}</ul></section>` : ''}
+<details class="rb-section rb-scope" id="scope"><summary><h2>${esc(t(L.scope!))}</h2></summary>${traceHtml(m, t)}
+<p class="rb-fine">Authorised origins: ${m.scopeOrigins.map(esc).join(', ')} · browser ${esc(m.browser)} · plan ${esc(m.planDigest.slice(0, 23))}… · job ${esc(m.jobId)}</p>
+<p class="rb-fine">Visited (${m.visited.length}): ${m.visited.map(esc).join(', ')}</p>${m.notVisited.length ? `<p class="rb-fine">Not visited (limit reached): ${m.notVisited.map(esc).join(', ')}</p>` : ''}
+<ul class="rb-plain rb-fine">${LIMITATIONS.map((l) => `<li>${esc(t(l))}</li>`).join('')}</ul></details>
+<dialog class="rb-lightbox" data-lightbox-dialog aria-label="${esc(t(L.evidence!))}"><form method="dialog"><button class="rb-lb-close" aria-label="${esc(L2('Close', 'Хаах'))}">×</button></form><img alt=""><div class="rb-lb-nav"><button type="button" data-lb="-1" aria-label="${esc(L2('Previous', 'Өмнөх'))}">←</button><a data-lb-open href="#">${esc(L2('Open the evidence page', 'Нотолгооны хуудсыг нээх'))}</a><button type="button" data-lb="1" aria-label="${esc(L2('Next', 'Дараах'))}">→</button></div></dialog>
+</div>`;
 }

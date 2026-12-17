@@ -59,7 +59,10 @@ test('buyer journey: add software → permission → review → inspection → r
   const done = await c.get(`/p/${pid}/i/${jid}`);
   assert.match(done.body, /Your inspection report/); assert.match(done.body, /Website preview — not a software acceptance inspection/); assert.doesNotMatch(done.body, /Action required before acceptance/, 'generic checks never block acceptance');
   assert.match(done.body, /Page \/team does not load/);
-  const full = await c.get(`/p/${pid}/i/${jid}/report`);
+  // run 4 Design B: the report is a workspace screen; the self-contained document is the printable version
+  const app2 = await c.get(`/p/${pid}/i/${jid}/report`);
+  assert.match(app2.body, /data-report/); assert.match(app2.body, /Software acceptance report/); assert.match(app2.body, /Page \/team does not load/); assert.doesNotMatch(app2.body, /<style>/);
+  const full = await c.get(`/p/${pid}/i/${jid}/report/print`);
   assert.match(full.body, /Software acceptance report/); assert.match(full.body, /href="\/static\/report.css\?v=[0-9a-f]{10}"/); assert.doesNotMatch(full.body, /<style>/);
   // evidence opens in the viewer; the image itself is served from the viewer page
   const viewer = full.body.match(/href="(\/p\/[^"]+\/ev\/\d+)"/)![1]!;

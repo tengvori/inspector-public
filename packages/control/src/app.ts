@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { REPORT_CSS, developerActions, digest, isRestrictedAddress, originOf, passiveGrant, renderReportHtml, summaryCounts, correctionText, websiteCheckPlan, type ReportModel, type Requirement, type RoleAccess, type ScopeGrant, type ApiCheck, type ApiExpectation, type InspectionPlan, validatePlan, DECISION, minutesPerInspection } from '@tengvori/core';
+import { REPORT_CSS, renderReportApp, reportRingHtml, type ReportNote, developerActions, digest, isRestrictedAddress, originOf, passiveGrant, renderReportHtml, summaryCounts, correctionText, websiteCheckPlan, type ReportModel, type Requirement, type RoleAccess, type ScopeGrant, type ApiCheck, type ApiExpectation, type InspectionPlan, validatePlan, DECISION, minutesPerInspection } from '@tengvori/core';
 type SourcePlan = { repos: { owner: string; name: string; sha: string }[]; deployedCommit?: string };
 import { type Db, newId, now, tx, event, executionPaused, targetApproval } from './db.js';
 import { createSession, createUser, endSession, hashPassword, issueEmailToken, consumeEmailToken, loadSession, LIMITS, noteFailure, passwordProblem, recentFailures, safeEqual, verifyPassword, dummyHash, atLeast, type Role, type SessionUser } from './auth.js';
@@ -30,7 +30,7 @@ import { RETENTION_ROUTES, revoke } from './retention.js';
 import { AIPLAN_ROUTES, SAFE_SYNTHETIC, aiPlanCard, approvedCases } from './aiplan.js';
 import type { PolarApi } from './billing.js';
 import { EVIDENCE_ROUTES } from './evidence.js';
-import { FINDING_ROUTES } from './findings.js';
+import { FINDING_ROUTES, notesOf } from './findings.js';
 import { MONITORING_ROUTES } from './monitoring.js';
 import { WORKSPACE_ROUTES } from './workspace.js';
 import { BILLING_UI_ROUTES } from './billingui.js';
@@ -372,11 +372,34 @@ ${can ? '' : `<p class="notice">${!c.user!.verified ? c.l('Confirm your email ad
     const events = c.db.prepare('SELECT at, text FROM job_events WHERE job_id = ? ORDER BY id').all(j.id) as { at: string; text: string }[];
     const running = j.state === 'queued' || j.state === 'running';
     const r = j.report_json ? JSON.parse(j.report_json) as ReportModel : null;
-    const body = running ? `<div class="narrow"><p class="eyebrow">${h(p.name)}</p><h1>${c.l('Inspection in progress', 'Шалгалт явагдаж байна')}</h1><p class="lead">${badge(j.state, c.lang)} ${c.l('This page refreshes by itself.', 'Энэ хуудас өөрөө шинэчлэгдэнэ.')}</p><ol class="timeline">${events.map((e) => `<li><small>${when(e.at)}</small> ${h(e.text)}</li>`).join('')}</ol>${post(`/p/${p.id}/i/${j.id}/stop`, c.token, button(c.l('Stop inspection', 'Шалгалт зогсоох'), 'btn ghost'))}</div>`
+    const body = running ? `<div class="rb rb-run"><header class="rb-hero rb-tone-muted"><div class="rb-hero-main"><p class="rb-eyebrow"><span>${h(p.name)}</span></p><h1>${c.l('Inspection in progress', 'Шалгалт явагдаж байна')}</h1><p class="lead">${badge(j.state, c.lang)} ${c.l('This page refreshes by itself.', 'Энэ хуудас өөрөө шинэчлэгдэнэ.')}</p><div class="rb-scan" aria-hidden="true"><span></span></div></div></header><section class="rb-section"><h2>${c.l('What has happened so far', 'Одоог хүртэл юу болсон')}</h2><ol class="rb-timeline">${events.map((e, i) => `<li${i === events.length - 1 ? ' aria-current="step"' : ''}><time>${when(e.at)}</time><span>${h(e.text)}</span></li>`).join('')}</ol></section>${post(`/p/${p.id}/i/${j.id}/stop`, c.token, button(c.l('Stop inspection', 'Шалгалт зогсоох'), 'btn ghost'))}</div>`
       : r ? summary(p, j, r, c) : `<div class="narrow"><h1>${badge(j.state, c.lang)}</h1><p class="lead">${h(j.stop_reason ?? '')}</p></div>`;
     return html(page(c.l('Inspection', 'Шалгалт'), body, c.nav('home', running ? 3 : undefined), c.msg));
   } },
   { method: 'GET', path: /^\/p\/([\w-]{16})\/i\/([\w-]{16})\/report$/, need: 'user', handler: (c) => {
+    // run 4 Design B: the flagship report inside the workspace (decision, next actions, requirement workbench, findings
+    // explorer with evidence and history, coverage, retest comparison); the document stays at /report/print
+    const p = projectOf(c, c.params[0]!); const j = jobOf(c, p, c.params[1]!);
+    if (!j.report_json) throw new HttpError(404, 'The report is not ready.');
+    const ev = j.evidence_json ? JSON.parse(j.evidence_json) as { id: string; file: string; omitted?: boolean; gap?: string }[] : [];
+    const lang = reportLang(c); const base = `/p/${p.id}/i/${j.id}`;
+    const stored = (e: { file: string; omitted?: boolean; gap?: string }) => !e.omitted && e.gap !== 'write_failed' && e.gap !== 'missing' && !j.evidence_purged_at && existsSync(join(c.cfg.dataDir, 'evidence', j.id, e.file));
+    const notes: Record<string, ReportNote[]> = {};
+    for (const n of notesOf(c.db, j.id)) (notes[n.finding_id] ??= []).push(n);
+    const omitted = ev.filter((x) => x.omitted).length;
+    const broken = ev.filter((x) => x.gap === 'write_failed' || x.gap === 'missing' || x.gap === 'previous').length;
+    const capNote = [omitted ? (lang === 'mn' ? `${omitted} дэлгэцийн зургийг хадгалаагүй: энэ шалгалтын багцын нотолгоо хадгалах багтаамж дүүрсэн. Шалгалт, дүгнэлт бүрэн; эдгээр зургийн холбоос «хадгалаагүй» гэж харагдана.` : `${omitted} screenshot(s) were not kept: this inspection reached its plan's evidence storage allowance. The checks and verdicts are complete; links to those screenshots say they were not kept.`) : '',
+      broken ? (lang === 'mn' ? `${broken} дэлгэцийн зургийг бүрэн хадгалж чадаагүй (манай талын хадгалалтын алдаа): холбоос нь юу болсныг хэлнэ. Шалгалт, дүгнэлт бүрэн.` : `${broken} screenshot(s) could not be stored as taken (a storage error on our side); their links say what happened. The checks and verdicts are complete.`) : ''].filter(Boolean).join(' ');
+    const d = j.evidence_purged_at?.slice(0, 10) ?? '';
+    const note = lang === 'mn' ? `Энэ шалгалтын нотолгоог (дэлгэцийн зураг, бүртгэл) хадгалах хугацаа дууссаны дараа ${d}-нд устгасан. Тайлан, дүгнэлт, алдааны жагсаалт хэвээр.` : `The evidence of this inspection (screenshots and logs) was removed on ${d}, at the end of its retention period. The report, its verdicts and findings remain.`;
+    const notices = [j.evidence_purged_at ? note : '', capNote].filter(Boolean);
+    const body = renderReportApp(withCorrections(c.db, j.id, JSON.parse(j.report_json) as ReportModel), { lang, notes, notices,
+      evidenceHref: (id) => { const i = ev.findIndex((x) => x.id === id); return i >= 0 ? `${base}/ev/${i + 1}` : null; },
+      evidenceImage: (id) => { const e = ev.find((x) => x.id === id); return e && stored(e) ? `${base}/e/${encodeURIComponent(e.file)}` : null; },
+      links: { findings: `${base}/findings`, compare: `${base}/compare`, export: `${base}/export`, actions: `${base}/actions.txt`, print: `${base}/report/print`, requirements: `/p/${p.id}/requirements`, access: `/p/${p.id}/access` } });
+    return html(page(c.l('Report', 'Тайлан'), body, { ...c.nav('home'), lang, crumb: `${p.name} · ${lang === 'mn' ? 'Тайлан' : 'Report'}` }));
+  } },
+  { method: 'GET', path: /^\/p\/([\w-]{16})\/i\/([\w-]{16})\/report\/print$/, need: 'user', handler: (c) => {
     const p = projectOf(c, c.params[0]!); const j = jobOf(c, p, c.params[1]!);
     if (!j.report_json) throw new HttpError(404, 'The report is not ready.');
     const ev = j.evidence_json ? JSON.parse(j.evidence_json) as { id: string; file: string; omitted?: boolean; gap?: string }[] : [];
@@ -493,13 +516,24 @@ function summary(p: ProjectRow, j: JobRow, r: ReportModel, c: Ctx): string {
   const COV: Record<string, [string, string]> = { action_required: ['Action required', 'Засвар шаардлагатай'], verified: ['Verified within scope', 'Хүрээнд баталгаажсан'], partial: ['Partially verified', 'Хэсэгчлэн баталгаажсан'], pending: ['Not yet verified', 'Хараахан баталгаажаагүй'], not_connected: ['Not connected', 'Холбогдоогүй'], limited: ['Limited scope', 'Хязгаарлагдмал хүрээ'], not_provided: ['Not provided', 'Өгөгдөөгүй'] };
   const AREA: Record<string, string> = { functional: 'Функциональ шаардлага', contract: 'Гэрээний шаардлага', signed_in: 'Нэвтэрсэн хэсгийн ажиллагаа', website: 'Вэбсайтын чанар', mobile: 'Гар утас, таблетад тохирох байдал', accessibility: 'Хүртээмж (автомат дүрэм)', source: 'Эх кодын хяналт', security: 'Аюулгүй байдлын үнэлгээ' };
   const rb = retestButtons(c, p, j);
-  return `<div class="pagehead"><div><p class="eyebrow">${h(p.name)} · ${when(j.finished_at)}</p><h1>${c.l('Your inspection report', 'Шалгалтын тайлан')}</h1></div><div class="actions"><a class="btn ghost" href="/p/${p.id}/i/${j.id}/report">${c.l('Open full report', 'Бүтэн тайлан нээх')}</a><a class="btn ghost" href="/p/${p.id}/i/${j.id}/actions.txt">${c.l('Send to developer (text)', 'Хөгжүүлэгчид илгээх (текст)')}</a>${rb.buttons}</div></div>${rb.note}
-<p class="muted small">${c.l('Repeat these checks: exactly the same checks, expected values and test data as this report, so results can be compared. Check again with latest requirements: a new plan from your current requirements, access and approved checks.', 'Эдгээр шалгалтыг давтах: энэ тайлантай яг ижил шалгалт, хүлээгдэх утга, тест өгөгдлөөр ажиллана, тиймээс үр дүнг харьцуулж болно. Сүүлийн шаардлагаар дахин шалгах: одоогийн шаардлага, хандалт, батлагдсан шалгалтаас шинэ төлөвлөгөө гаргана.')}</p>
-${corr.map((x) => { const k = correctionText(x, c.lang); return `<div class="banner b-${k.tone}"><strong>${h(k.title)}</strong> ${h(k.body)}${x.supersededBy ? ` <a href="/p/${p.id}/i/${h(x.supersededBy)}">${c.l('Open the newer report', 'Шинэ тайланг нээх')}</a>` : ''}</div>`; }).join('')}<div class="banner b-${tone}"><strong>${h(mn ? d[2] : d[0])}</strong> ${h(mn ? d[3] : d[1])}</div>
-<div class="counts">${summaryCounts(r).map((x) => `<div class="${x.tone}"><span>${h(c.l(x.label.en, x.label.mn))}</span><b>${x.value}</b></div>`).join('')}</div>
-${r.pages ? `<p class="muted small">${c.l(`Pages: ${r.pages.discovered} found · ${r.pages.inspected} inspected · automated checks run: ${r.checksRun ?? 0}`, `Хуудас: ${r.pages.discovered} илэрсэн · ${r.pages.inspected} шалгасан · хийгдсэн автомат шалгалт: ${r.checksRun ?? 0}`)}</p>` : ''}
-<section class="card"><h2>${r.kind === 'website_preview' ? c.l('Website observations (not acceptance criteria)', 'Вэбсайтын ажиглалт (хүлээн авалтын шалгуур биш)') : c.l('Issues requiring attention', 'Анхаарах асуудлууд')}</h2>${issues.length ? issues.slice(0, 8).map((f) => { const x = mn && f.mn ? f.mn : f; return `<div class="finding"><span class="sev sev-${f.severity}">${h(SEV[f.severity] ?? f.severity)}</span><strong>${h(x.title)}</strong><p><span class="muted">${c.l('Expected', 'Хүлээгдэж буй ажиллагаа')}:</span> ${h(x.expected)}<br><span class="muted">${c.l('Observed', 'Бодитоор илэрсэн ажиллагаа')}:</span> ${h(x.observed)}</p>${f.severityReason ? `<p class="muted small">${h(c.l(f.severityReason.en, f.severityReason.mn))}</p>` : ''}</div>`; }).join('') + (issues.length > 8 ? `<p class="muted">${c.l(`${issues.length - 8} more in the full report.`, `Бусад ${issues.length - 8} нь бүтэн тайланд.`)}</p>` : '') : `<p class="muted">${c.l('No issues were found by the selected checks.', 'Сонгосон шалгалтаар асуудал илрээгүй.')}</p>`}</section>
-<section class="card"><h2>${c.l('Coverage', 'Хамрах хүрээ')}</h2>${r.coverage.map((x) => `<div class="cov"><span>${h(mn && x.key ? AREA[x.key] ?? x.area : x.area)}<small>${h(mn && x.noteMn ? x.noteMn : x.note)}</small></span><span class="cov-${x.state}">${h(c.l(...(COV[x.state] ?? [x.label, x.label])))}</span></div>`).join('')}</section>`;
+  const toneB = tone === 'info' ? 'muted' : tone;
+  const base = `/p/${p.id}/i/${j.id}`;
+  // run 4 Design B: the same decision hero as the report (stamp, reasoning, ring), the actions, the top issues as rows that
+  // open, and coverage; the full workbench is one click away
+  return `<div class="rb rb-sum">
+<header class="rb-hero rb-tone-${toneB}"><div class="rb-hero-main"><p class="rb-eyebrow"><span>${h(p.name)} · ${when(j.finished_at)}</span></p><h1>${c.l('Your inspection report', 'Шалгалтын тайлан')}</h1>
+${corr.map((x) => { const k = correctionText(x, c.lang); return `<div class="rb-correction rb-tone-${k.tone}"><b>${h(k.title)}</b> ${h(k.body)}${x.supersededBy ? ` <a href="/p/${p.id}/i/${h(x.supersededBy)}">${c.l('Open the newer report', 'Шинэ тайланг нээх')}</a>` : ''}</div>`; }).join('')}
+<div class="rb-verdict"><span class="rb-stamp" aria-hidden="true"></span><div><p class="rb-verdict-h">${h(mn ? d[2] : d[0])}</p><p class="rb-verdict-d">${h(mn ? d[3] : d[1])}</p></div></div></div>
+${reportRingHtml(r, c.lang)}
+<nav class="rb-actions" aria-label="${c.l('Report actions', 'Тайлангийн үйлдэл')}"><a class="btn small" href="${base}/report">${c.l('Open full report', 'Бүтэн тайлан нээх')}</a><a class="btn ghost small" href="${base}/actions.txt">${c.l('Send to developer (text)', 'Хөгжүүлэгчид илгээх (текст)')}</a>${rb.buttons}</nav></header>
+${rb.note}
+<p class="rb-fine">${c.l('Repeat these checks: exactly the same checks, expected values and test data as this report, so results can be compared. Check again with latest requirements: a new plan from your current requirements, access and approved checks.', 'Эдгээр шалгалтыг давтах: энэ тайлантай яг ижил шалгалт, хүлээгдэх утга, тест өгөгдлөөр ажиллана, тиймээс үр дүнг харьцуулж болно. Сүүлийн шаардлагаар дахин шалгах: одоогийн шаардлага, хандалт, батлагдсан шалгалтаас шинэ төлөвлөгөө гаргана.')}</p>
+${r.pages ? `<p class="rb-facts"><span>${c.l(`Pages: ${r.pages.discovered} found · ${r.pages.inspected} inspected · automated checks run: ${r.checksRun ?? 0}`, `Хуудас: ${r.pages.discovered} илэрсэн · ${r.pages.inspected} шалгасан · хийгдсэн автомат шалгалт: ${r.checksRun ?? 0}`)}</span></p>` : ''}
+<section class="rb-section"><div class="rb-bench-head"><h2>${r.kind === 'website_preview' ? c.l('Website observations (not acceptance criteria)', 'Вэбсайтын ажиглалт (хүлээн авалтын шалгуур биш)') : c.l('Issues requiring attention', 'Анхаарах асуудлууд')} <small>${issues.length}</small></h2></div>
+${issues.length ? `<div class="rb-finds">${issues.slice(0, 8).map((f) => { const x = mn && f.mn ? f.mn : f; return `<details class="rb-find rb-row"><summary><span class="rb-row-h"><span class="sev sev-${f.severity}">${h(SEV[f.severity] ?? f.severity)}</span><h4>${h(x.title)}</h4></span><span class="rb-row-w">${h(f.where)}</span></summary><div class="rb-eo"><div class="rb-exp"><small>${c.l('Expected', 'Хүлээгдэж буй ажиллагаа')}</small><p>${h(x.expected)}</p></div><div class="rb-obs"><small>${c.l('Observed', 'Бодитоор илэрсэн ажиллагаа')}</small><p>${h(x.observed)}</p></div></div>${f.severityReason ? `<p class="rb-fine">${h(c.l(f.severityReason.en, f.severityReason.mn))}</p>` : ''}<p class="rb-respond"><a href="${base}/report#${encodeURIComponent(f.id)}">${c.l('Evidence and details', 'Нотолгоо, дэлгэрэнгүй')} →</a></p></details>`; }).join('')}</div>${issues.length > 8 ? `<p class="rb-fine"><a href="${base}/report#issues">${c.l(`${issues.length - 8} more in the full report.`, `Бусад ${issues.length - 8} нь бүтэн тайланд.`)}</a></p>` : ''}` : `<p class="rb-clear">${c.l('No issues were found by the selected checks.', 'Сонгосон шалгалтаар асуудал илрээгүй.')}</p>`}
+</section>
+<section class="rb-section"><h2>${c.l('Coverage', 'Хамрах хүрээ')}</h2><ul class="rb-cov">${r.coverage.map((x) => `<li class="rb-cov-${x.state === 'action_required' ? 'bad' : x.state === 'verified' ? 'ok' : x.state === 'partial' || x.state === 'limited' || x.state === 'pending' ? 'warn' : 'muted'}"><span class="rb-cov-a">${h(mn && x.key ? AREA[x.key] ?? x.area : x.area)}</span><span class="rb-cov-s">${h(c.l(...(COV[x.state] ?? [x.label, x.label])))}</span><small>${h(mn && x.noteMn ? x.noteMn : x.note)}</small></li>`).join('')}</ul></section>
+</div>`;
 }
 
 interface JobRow { id: string; state: string; created_at: string; finished_at: string | null; stop_reason: string | null; report_json: string | null; evidence_json: string | null; evidence_purged_at: string | null }

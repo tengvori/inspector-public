@@ -85,7 +85,9 @@ test('GitHub: install with a signed state, choose a granted repository, pin it, 
   await workOnce(db, { dataDir: dir, baseUrl: base, github, ai: aiRuntime(db, mock) }, 'w');
   for (let i = 0; i < 50 && !mock.calls.length; i++) await new Promise((r) => setTimeout(r, 20));
   await new Promise((r) => setTimeout(r, 50));
-  const rep = await c.get(`/p/${pid}/i/${jid}/report`);
+  const shown = (await c.get(`/p/${pid}/i/${jid}/report`)).body;
+  assert.match(shown, /Secret-like values are committed \(1\)/); assert.match(shown, /PLAIN NOTE for the buyer/); assert.ok(!shown.includes('sk_live_ABCDEF') && !shown.includes(TOKEN));
+  const rep = await c.get(`/p/${pid}/i/${jid}/report/print`);
   assert.match(rep.body, /Secret-like values are committed \(1\)/); assert.match(rep.body, /Stripe live key in config\/prod\.json:1/);
   assert.ok(!rep.body.includes('sk_live_ABCDEF') && !rep.body.includes(TOKEN));
   assert.match(rep.body, /The deployed version is the reviewed commit<div class="fine">[^<]*could not be tied to a commit/);

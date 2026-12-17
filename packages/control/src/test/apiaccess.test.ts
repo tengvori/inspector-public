@@ -45,7 +45,9 @@ async function project(email: string) {
 async function run(c: Client, pid: string) {
   await c.get(`/p/${pid}/review`); const st = await c.post(`/p/${pid}/start`, {}); const jid = st.location!.match(/\/i\/([\w-]{16})/)![1]!;
   await workOnce(db, { dataDir: dir, baseUrl: base, vault }, 'w');
-  return (await c.get(`/p/${pid}/i/${jid}/report`)).body;
+  // the document form (printable) keeps the requirement table these checks read; the workspace screen has the same text
+  assert.match((await c.get(`/p/${pid}/i/${jid}/report`)).body, /data-report/);
+  return (await c.get(`/p/${pid}/i/${jid}/report/print`)).body;
 }
 
 test('API: approve generated checks; without a key only refusals are checked; with a key the protected answers are checked', async () => {

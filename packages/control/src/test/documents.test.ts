@@ -93,7 +93,9 @@ test('documents: rules without consent; verbatim quotes; approval feeds the plan
   await c.get(`/p/${pid}/review`); assert.equal((await c.post(`/p/${pid}/start`, {})).status, 409, 'partial coverage needs the buyer informed confirmation (phase 1.5)');
   await c.get(`/p/${pid}/review`); const st = await c.post(`/p/${pid}/start`, { ack: '1' }); const jid = st.location!.match(/\/i\/([\w-]{16})/)![1]!;
   await workOnce(db, { dataDir: dir, baseUrl: base }, 'w');
-  const rep = await c.get(`/p/${pid}/i/${jid}/report`);
+  const shown = (await c.get(`/p/${pid}/i/${jid}/report`)).body;
+  for (const x of [/Patients can book online/, /From your document: sow\.md · Features/, /no approved check covers it/, /no API access was provided/]) assert.match(shown, x);
+  const rep = await c.get(`/p/${pid}/i/${jid}/report/print`);
   assert.match(rep.body, /Patients can book online/);
   assert.match(rep.body, /From your document: sow\.md · Features/);
   assert.match(rep.body, /no approved check covers it/, 'a browser requirement without an approved check is not counted as verified');
